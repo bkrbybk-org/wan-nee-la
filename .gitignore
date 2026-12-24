@@ -14,3 +14,6 @@ wrangler.local.jsonc
 
 # Screenshot output from npm run test:browser (VISUAL_OUT); the references are in scripts/visual/.
 visual-out/
+
+# npm run coverage: the instrumented build, the counters and lcov.info.
+coverage/

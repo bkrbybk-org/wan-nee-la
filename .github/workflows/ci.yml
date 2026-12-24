@@ -2,7 +2,7 @@ name: CI
 
 # Runs on every push to main and every pull request.
 #
-# The `check`, `hygiene` and `scan` jobs are local and need no secrets, so they
+# The `check`, `coverage`, `hygiene` and `scan` jobs are local and need no secrets, so they
 # work unchanged on pull requests from forks, which GitHub never gives secrets
 # to. `sonar` is the exception — it authenticates against a Sonar server — and
 # it carries the guard that keeps a fork's pull request green rather than
@@ -223,8 +223,48 @@ jobs:
           skip-dirs: node_modules,.wrangler
           exit-code: "1"
 
+  coverage:
+    name: test coverage
+    runs-on: ubuntu-24.04
+    # Only the scan below reads this, so it runs when that does.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      WRANGLER_SEND_METRICS: false
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Thai font
+        # As in `check`: the browser suite compares a Thai screenshot.
+        run: |
+          if ! fc-list | grep -qi 'Noto Sans Thai'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends fonts-noto-core
+          fi
+
+      - name: The suites again, counting lines
+        # A second run, on a copy of the code with counters in it. `check` stays
+        # the test of the code as it deploys. See scripts/coverage.mjs.
+        run: npm run coverage
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 14
+
   sonarqube:
     name: SonarQube
+    # The report arrives as a file from the job above, rather than being made
+    # here, so that the job holding the token never installs or runs a package.
+    needs: coverage
     runs-on: ubuntu-24.04
     # The only job here that needs a secret. A pull request from a fork gets
     # none, so it would fail on every outside contribution — skipped there
@@ -251,6 +291,13 @@ jobs:
             echo "configured=false" >> "$GITHUB_OUTPUT"
             echo "::notice::SONAR_TOKEN is not set — skipping the scan. Add the secret to enable it."
           fi
+
+      - name: Coverage report
+        if: steps.sonar.outputs.configured == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage
+          path: coverage
 
       - name: Scan
         if: steps.sonar.outputs.configured == 'true'

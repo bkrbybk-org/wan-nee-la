@@ -116,6 +116,11 @@ A failure writes the actual shot and a diff, with what moved in red. After a
 deliberate visual change, `UPDATE_VISUAL=1 npm run test:browser` re-records
 them; for Linux, take them from the `visual-<sha>` artifact of the CI run.
 
+`npm run coverage` runs all of these again on a copy of the code with line
+counters in it, prints a table and writes `coverage/lcov.info`, which CI hands to
+SonarCloud. It builds only into `coverage/`, which is gitignored; nothing it
+makes can be deployed.
+
 `node scripts/palette.mjs` regenerates the Material 3 colour roles, checks every
 pair the stylesheet paints against WCAG AA, and fails if the values in
 `public/app.css` are not the ones it generates. CI runs it.

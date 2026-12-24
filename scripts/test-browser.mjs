@@ -34,6 +34,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { saveWorkerCounters, watchPageCounters, workerArgs } from './coverage-lib.mjs';
 import { decodePng, diffPng, encodePng } from './png.mjs';
 import { childEnv, findProgram, NODE, wrangler, WRANGLER } from './tools.mjs';
 
@@ -79,8 +80,10 @@ async function cdp(wsUrl) {
 	});
 	let id = 0;
 	const pending = new Map();
+	const listeners = new Map();
 	ws.onmessage = (ev) => {
 		const msg = JSON.parse(ev.data);
+		if (msg.method) listeners.get(msg.method)?.(msg.params);
 		const wait = pending.get(msg.id);
 		if (!wait) return;
 		pending.delete(msg.id);
@@ -93,7 +96,7 @@ async function cdp(wsUrl) {
 			pending.set(n, { resolve, reject, method });
 			ws.send(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) }));
 		});
-	return { send, close: () => ws.close() };
+	return { send, on: (method, listener) => listeners.set(method, listener), close: () => ws.close() };
 }
 
 // ---------------------------------------------------------------------------
@@ -108,7 +111,7 @@ function bootServer() {
 	server = spawn(
 		NODE,
 		[
-			WRANGLER, 'dev', '--config', 'wrangler.jsonc', '--port', String(PORT), '--persist-to', STATE,
+			WRANGLER, 'dev', ...workerArgs, '--config', 'wrangler.jsonc', '--port', String(PORT), '--persist-to', STATE,
 			'--var', 'DEV_AUTH_BYPASS:1', '--var', `DEV_EMAIL:${ADMIN}`,
 			// Placeholders: enough for the app to draw the bell and the invitation.
 			// Nothing is ever signed with them.
@@ -242,6 +245,7 @@ async function main() {
 	const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
 	const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
 	const send = (method, params) => browser.send(method, params, sessionId);
+	const saveLastPage = await watchPageCounters(browser, sessionId);
 
 	const evaluate = async (expression) => {
 		const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -694,6 +698,8 @@ async function main() {
 	await looksRight('phone-month-thai');
 	await send('Emulation.setEmulatedMedia', { features: [] });
 
+	await saveLastPage();
+	await saveWorkerCounters(BASE);
 	browser.close();
 }
 

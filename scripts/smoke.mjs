@@ -38,6 +38,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { saveWorkerCounters, workerArgs } from './coverage-lib.mjs';
 import { childEnv, NODE, wrangler, WRANGLER } from './tools.mjs';
 
 // Randomised per run so a stray worker left behind by an earlier run can never
@@ -108,7 +109,7 @@ const eq = (name, got, want) => check(name, got === want, `got ${JSON.stringify(
 // Server lifecycle
 // ---------------------------------------------------------------------------
 
-const DEV_SERVER = [WRANGLER, 'dev', '--config', 'wrangler.jsonc', '--port', String(PORT), '--persist-to', STATE];
+const DEV_SERVER = [WRANGLER, 'dev', ...workerArgs, '--config', 'wrangler.jsonc', '--port', String(PORT), '--persist-to', STATE];
 let server = null;
 let serverLog = '';
 
@@ -250,6 +251,8 @@ async function portBusy() {
 async function stopServer() {
 	if (!server) return;
 	const child = server;
+	// Not worth hiding a real failure for: if the server is already gone, the suite has said so.
+	await saveWorkerCounters(BASE).catch((err) => console.log(`(coverage: ${err.message})`));
 	server = null;
 
 	const dead = new Promise((r) => child.once('exit', r));

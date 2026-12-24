@@ -27,10 +27,15 @@ export function wrangler(args, options = {}) {
 	return spawnSync(NODE, [WRANGLER, ...args], { encoding: 'utf8', env: childEnv, ...options });
 }
 
-/** Run npm to completion. `npm run` says where npm is; without that, it is beside this Node. */
-export function npm(args, options = {}) {
+/** The arguments that make NODE run npm. `npm run` says where npm is; without that, it is beside this Node. */
+export function npmCommand(args) {
 	const beside = join(dirname(NODE), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
-	return spawnSync(NODE, [process.env.npm_execpath ?? beside, ...args], { encoding: 'utf8', env: childEnv, ...options });
+	return [process.env.npm_execpath ?? beside, ...args];
+}
+
+/** Run npm to completion. */
+export function npm(args, options = {}) {
+	return spawnSync(NODE, npmCommand(args), { encoding: 'utf8', env: childEnv, ...options });
 }
 
 /**

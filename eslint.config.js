@@ -36,6 +36,7 @@ export default tseslint.config(
 			'public/docs/swagger-ui-*',
 			'node_modules/**',
 			'.wrangler/**',
+			'coverage/**',
 			'worker-configuration.d.ts',
 		],
 	},
