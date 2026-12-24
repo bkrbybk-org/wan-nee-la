@@ -71,11 +71,11 @@ check('and none is missing English', entries.filter(([, v]) => !v.en?.trim()).le
 // oversight. A handful are legitimately the same — proper nouns, mostly.
 const SAME_ON_PURPOSE = new Set(['me.thai', 'flash.line', 'cal.entryLabel']);
 const identical = entries.filter(([k, v]) => v.en === v.th && !SAME_ON_PURPOSE.has(k)).map(([k]) => k);
-eq('no Thai value is a copy of the English', identical.length, 0, identical.join(', '));
+check('no Thai value is a copy of the English', identical.length === 0, identical.join(', '));
 
 // "(s)" is the shortcut this catalogue replaced with a real plural form.
 const lazy = entries.filter(([, v]) => /\(s\)/.test(v.en)).map(([k]) => k);
-eq('no English string falls back to "(s)"', lazy.length, 0, lazy.join(', '));
+check('no English string falls back to "(s)"', lazy.length === 0, lazy.join(', '));
 
 // Both sides of a plural must use the same placeholders, or one form silently
 // renders a literal {brace}.

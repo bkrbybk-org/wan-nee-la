@@ -26,12 +26,12 @@
  * compliant one was. `npm run ship` runs it after each deploy.
  */
 
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { mainCheckout } from './tools.mjs';
 
 function hostFromConfig() {
-	const main = spawnSync('git', ['worktree', 'list', '--porcelain'], { encoding: 'utf8' }).stdout?.split('\n')[0]?.replace(/^worktree /, '');
+	const main = mainCheckout();
 	for (const file of ['wrangler.local.jsonc', main && join(main, 'wrangler.local.jsonc')]) {
 		if (!file || !existsSync(file)) continue;
 		const m = /"pattern"\s*:\s*"([^"/]+)/.exec(readFileSync(file, 'utf8'));

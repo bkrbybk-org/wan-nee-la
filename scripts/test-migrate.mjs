@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { TABLE, applyScript, baselineFiles, baselineScript, migrationFiles, pendingOf, stateOf } from './migrate.mjs';
+import { childEnv, NODE, wrangler } from './tools.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -89,9 +90,9 @@ check('a name that could break out of the SQL string is refused', throws(() => a
 // --- the CLI, through wrangler ----------------------------------------------
 
 const cli = (dir, ...extra) =>
-	spawnSync('node', ['scripts/migrate.mjs', '--local', '--config', 'wrangler.jsonc', '--persist-to', dir, ...extra], {
+	spawnSync(NODE, ['scripts/migrate.mjs', '--local', '--config', 'wrangler.jsonc', '--persist-to', dir, ...extra], {
 		encoding: 'utf8',
-		env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+		env: childEnv,
 	});
 
 const fresh = mkdtempSync(join(tmpdir(), 'wnl-migrate-fresh-'));
@@ -105,11 +106,7 @@ try {
 	check('cli: status counts them', r.status === 0 && r.stdout.includes(`${files.length} applied`), r.stdout + r.stderr);
 
 	// The old way: one file executed directly, no tracking table.
-	const direct = spawnSync(
-		'npx',
-		['wrangler', 'd1', 'execute', 'wan-nee-la', '--local', '--config', 'wrangler.jsonc', '--persist-to', legacy, '--file', 'migrations/0001_init.sql'],
-		{ encoding: 'utf8', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } },
-	);
+	const direct = wrangler(['d1', 'execute', 'wan-nee-la', '--local', '--config', 'wrangler.jsonc', '--persist-to', legacy, '--file', 'migrations/0001_init.sql']);
 	check('cli: legacy fixture built', direct.status === 0, direct.stderr.slice(0, 400));
 	r = cli(legacy);
 	check('cli: a legacy database is refused, exit 2', r.status === 2 && /--baseline/.test(r.stderr), `${r.status} ${r.stderr.slice(0, 300)}`);

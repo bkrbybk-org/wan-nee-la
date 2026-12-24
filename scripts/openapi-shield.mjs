@@ -43,10 +43,10 @@
  */
 
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mainCheckout } from './tools.mjs';
 import { parse } from 'yaml';
 
 /** Convert the 3.1 spec text to a 3.0.3 document for `host`. Throws if the result is not clean. */
@@ -90,13 +90,23 @@ export function fingerprint(specText) {
 	return fingerprintOf(toShield(specText, 'api.example.com'));
 }
 
+/**
+ * Sort keys by their character codes. Written out rather than localeCompare,
+ * which orders by the machine's language: the same schema has to give the same
+ * fingerprint on every machine.
+ */
+function byCodeUnit(a, b) {
+	if (a === b) return 0;
+	return a < b ? -1 : 1;
+}
+
 /** The same, for a document already converted — such as the file shield:upload sends. */
 export function fingerprintOf(spec) {
 	const strip = (node) => {
 		if (Array.isArray(node)) return node.map(strip);
 		if (typeof node !== 'object' || node === null) return node;
 		const out = {};
-		for (const key of Object.keys(node).sort()) {
+		for (const key of Object.keys(node).sort(byCodeUnit)) {
 			if (PROSE.has(key) || key === 'responses' || key.startsWith('x-')) continue;
 			out[key] = strip(node[key]);
 		}
@@ -244,7 +254,7 @@ function audit(spec) {
 
 /** The route's hostname from wrangler.local.jsonc, here or in the main checkout. */
 export function hostFromConfig() {
-	const main = spawnSync('git', ['worktree', 'list', '--porcelain'], { encoding: 'utf8' }).stdout?.split('\n')[0]?.replace(/^worktree /, '');
+	const main = mainCheckout();
 	for (const file of ['wrangler.local.jsonc', main && join(main, 'wrangler.local.jsonc')]) {
 		if (!file || !existsSync(file)) continue;
 		const m = /"pattern"\s*:\s*"([^"/]+)/.exec(readFileSync(file, 'utf8'));

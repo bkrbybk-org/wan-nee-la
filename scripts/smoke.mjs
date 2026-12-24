@@ -31,17 +31,18 @@
  * Run: npm run test:smoke
  */
 
-import { spawn, spawnSync } from 'node:child_process';
-import { createHmac } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createHmac, randomInt } from 'node:crypto';
 import { rmSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { childEnv, NODE, wrangler, WRANGLER } from './tools.mjs';
 
 // Randomised per run so a stray worker left behind by an earlier run can never
 // be mistaken for this one's server.
-const PORT = Number(process.env.SMOKE_PORT ?? 8800 + Math.floor(Math.random() * 900));
+const PORT = Number(process.env.SMOKE_PORT ?? randomInt(8800, 9700));
 const BASE = `http://127.0.0.1:${PORT}`;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const CHANNEL_SECRET = 'smoke-channel-secret';
@@ -107,7 +108,7 @@ const eq = (name, got, want) => check(name, got === want, `got ${JSON.stringify(
 // Server lifecycle
 // ---------------------------------------------------------------------------
 
-const WRANGLER = ['wrangler', 'dev', '--config', 'wrangler.jsonc', '--port', String(PORT), '--persist-to', STATE];
+const DEV_SERVER = [WRANGLER, 'dev', '--config', 'wrangler.jsonc', '--port', String(PORT), '--persist-to', STATE];
 let server = null;
 let serverLog = '';
 
@@ -128,8 +129,8 @@ let serverLog = '';
 let sqlite = null;
 
 function wranglerD1(file) {
-	const args = ['wrangler', 'd1', 'execute', 'wan-nee-la', '--local', '--persist-to', STATE, '--file', file];
-	const res = spawnSync('npx', args, { encoding: 'utf8', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
+	const args = ['d1', 'execute', 'wan-nee-la', '--local', '--persist-to', STATE, '--file', file];
+	const res = wrangler(args);
 	if (res.status !== 0) throw new Error(`d1 failed: ${(res.stderr || res.stdout || '').slice(0, 600)}`);
 }
 
@@ -170,9 +171,9 @@ function d1Rows(sql) {
 async function startServer(devEmail, { serviceToken = '', pushKeys = false } = {}) {
 	serverLog = '';
 	server = spawn(
-		'npx',
+		NODE,
 		[
-			...WRANGLER,
+			...DEV_SERVER,
 			'--var', 'DEV_AUTH_BYPASS:1',
 			'--var', `DEV_SERVICE_TOKEN:${serviceToken}`,
 			// Placeholder keys, enough to make the app consider push configured
@@ -190,9 +191,9 @@ async function startServer(devEmail, { serviceToken = '', pushKeys = false } = {
 			'--var', 'LINE_CHANNEL_ACCESS_TOKEN:',
 		],
 		{
-			env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+			env: childEnv,
 			stdio: ['ignore', 'pipe', 'pipe'],
-			// Own process group. `npx` is a wrapper around wrangler, which itself
+			// Own process group. The command is a wrapper around wrangler, which itself
 			// runs workerd as a child; signalling only the wrapper leaves workerd
 			// alive and still holding the port, so the next boot in this suite
 			// cannot bind. Killing the group takes the whole tree down.
@@ -280,8 +281,8 @@ async function stopServer() {
 /** POST a form the way a browser would: same-origin, with a Referer. */
 function post(path, fields, { origin = ORIGIN, referer = `${BASE}/` } = {}) {
 	const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
-	if (origin !== null) headers.Origin = origin;
-	if (referer !== null) headers.Referer = referer;
+	if (origin) headers.Origin = origin;
+	if (referer) headers.Referer = referer;
 	return fetch(`${BASE}${path}`, {
 		method: 'POST',
 		headers,
@@ -293,7 +294,7 @@ function post(path, fields, { origin = ORIGIN, referer = `${BASE}/` } = {}) {
 /** POST JSON the way the push client does. */
 function postJson(path, body, { origin = ORIGIN } = {}) {
 	const headers = { 'Content-Type': 'application/json' };
-	if (origin !== null) headers.Origin = origin;
+	if (origin) headers.Origin = origin;
 	return fetch(`${BASE}${path}`, {
 		method: 'POST',
 		headers,
@@ -1044,7 +1045,8 @@ async function main() {
 
 	eq(
 		'push: rejects a non-https endpoint',
-		(await postJson('/api/v1/push/subscribe', { endpoint: 'http://updates.push.services.mozilla.com/x', keys: { p256dh: P256DH, auth: AUTH } })).status,
+		// Plain http is the point of this check: it must be refused.
+		(await postJson('/api/v1/push/subscribe', { endpoint: 'http://updates.push.services.mozilla.com/x', keys: { p256dh: P256DH, auth: AUTH } })).status, // NOSONAR
 		400,
 	);
 	eq(

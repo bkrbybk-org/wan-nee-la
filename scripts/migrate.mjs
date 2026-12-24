@@ -32,11 +32,11 @@
  *                        wrangler.jsonc — never the main checkout's.
  */
 
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mainCheckout, wrangler } from './tools.mjs';
 
 export const TABLE = 'applied_migrations';
 const NAME = /^[0-9]{4}_[a-z0-9_]+\.sql$/;
@@ -104,8 +104,7 @@ export function stateOf(tables, applied, files) {
 
 /** The main checkout's copy of a gitignored file, for a worktree that lacks it. */
 function mainCheckoutFile(file) {
-	const res = spawnSync('git', ['worktree', 'list', '--porcelain'], { encoding: 'utf8' });
-	const main = res.stdout?.split('\n')[0]?.replace(/^worktree /, '');
+	const main = mainCheckout();
 	return main ? join(main, file) : null;
 }
 
@@ -130,15 +129,16 @@ export function wranglerTarget({ remote, config, persistTo }) {
 	const cfg = resolveConfig(config, remote);
 	const db = /"database_name"\s*:\s*"([^"]+)"/.exec(readFileSync(cfg, 'utf8'))?.[1];
 	if (!db) throw new Error(`${cfg} names no D1 database`);
-	const base = ['wrangler', 'd1', 'execute', db, remote ? '--remote' : '--local', '--config', cfg];
+	const base = ['d1', 'execute', db, remote ? '--remote' : '--local', '--config', cfg];
 	if (persistTo) base.push('--persist-to', persistTo);
-	const env = { ...process.env, WRANGLER_SEND_METRICS: 'false' };
-	const where = remote ? `${db} (remote)` : `${db} (local${persistTo ? `, ${persistTo}` : ''})`;
+	// Which side, not which database: there is only one, and these lines end up
+	// pasted into chats and issues.
+	const where = remote ? 'the production database' : 'the local database';
 
 	return {
 		where,
 		query(sql) {
-			const res = spawnSync('npx', [...base, '--json', '--command', sql], { encoding: 'utf8', env });
+			const res = wrangler([...base, '--json', '--command', sql]);
 			if (res.status !== 0) throw new Error(`query failed on ${where}:\n${(res.stderr || res.stdout).slice(0, 800)}`);
 			return JSON.parse(res.stdout)?.[0]?.results ?? [];
 		},
@@ -147,7 +147,7 @@ export function wranglerTarget({ remote, config, persistTo }) {
 			const file = join(dir, 'migrate.sql');
 			try {
 				writeFileSync(file, sql);
-				const res = spawnSync('npx', [...base, '--file', file], { encoding: 'utf8', env });
+				const res = wrangler([...base, '--file', file]);
 				if (res.status !== 0) throw new Error(`migration failed on ${where}:\n${(res.stderr || res.stdout).slice(0, 1500)}`);
 			} finally {
 				rmSync(dir, { recursive: true, force: true });

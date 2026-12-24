@@ -46,6 +46,7 @@ import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { LegacyError, applyPending, readState, wranglerTarget } from './migrate.mjs';
 import { fingerprint, recordedFingerprint, UPLOADED_RECORD } from './openapi-shield.mjs';
+import { mainCheckout, NODE, npm, wrangler } from './tools.mjs';
 
 const CONFIG = 'wrangler.local.jsonc';
 const args = process.argv.slice(2);
@@ -68,16 +69,16 @@ function stage(title) {
 	console.log(`\n━━ ${title} ${'━'.repeat(Math.max(0, 60 - title.length))}`);
 }
 
-/** Run a command with its output streamed; stop the ship if it fails. */
-function run(cmd, cmdArgs, what) {
-	console.log(`\n$ ${cmd} ${cmdArgs.join(' ')}`);
-	const res = spawnSync(cmd, cmdArgs, { stdio: 'inherit', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
+/** Run an npm script with its output streamed; stop the ship if it fails. */
+function run(npmArgs, what) {
+	console.log(`\n$ npm ${npmArgs.join(' ')}`);
+	const res = npm(npmArgs, { stdio: 'inherit' });
 	if (res.status !== 0) fail(`${what} failed`);
 }
 
-/** Run a command and return its stdout; stop the ship if it fails. */
-function capture(cmd, cmdArgs, what) {
-	const res = spawnSync(cmd, cmdArgs, { encoding: 'utf8', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
+/** Run wrangler and return its stdout; stop the ship if it fails. */
+function capture(wranglerArgs, what) {
+	const res = wrangler(wranglerArgs);
 	if (res.status !== 0) {
 		process.stderr.write(res.stderr || res.stdout || '');
 		fail(`${what} failed`);
@@ -110,8 +111,8 @@ function parseJsonc(text) {
 /** Copy the real config in from the main checkout if this checkout lacks it. */
 function borrowConfig() {
 	if (existsSync(CONFIG)) return;
-	// The main checkout is always the first entry `git worktree list` prints.
-	const main = capture('git', ['worktree', 'list', '--porcelain'], 'git worktree list').split('\n')[0].replace(/^worktree /, '');
+	const main = mainCheckout();
+	if (!main) fail(`${CONFIG} is not here, and this is not a git checkout to find another from`);
 	const source = join(main, CONFIG);
 	if (!existsSync(source)) fail(`${CONFIG} is in neither this checkout nor the main one (${main})`);
 	copyFileSync(source, CONFIG);
@@ -122,7 +123,7 @@ function borrowConfig() {
 
 /** The version id taking all traffic right now. */
 function servingVersion() {
-	const deployments = JSON.parse(capture('npx', ['wrangler', 'deployments', 'list', '--json', '--config', CONFIG], 'wrangler deployments list'));
+	const deployments = JSON.parse(capture(['deployments', 'list', '--json', '--config', CONFIG], 'wrangler deployments list'));
 	const latest = deployments.at(-1) ?? deployments[0];
 	return latest?.versions?.find((v) => v.percentage === 100)?.version_id;
 }
@@ -141,7 +142,7 @@ function servingVersion() {
 function varDrift(config) {
 	const version = servingVersion();
 	if (!version) fail('could not tell which version is serving, so the vars cannot be compared');
-	const view = JSON.parse(capture('npx', ['wrangler', 'versions', 'view', version, '--json', '--config', CONFIG], 'wrangler versions view'));
+	const view = JSON.parse(capture(['versions', 'view', version, '--json', '--config', CONFIG], 'wrangler versions view'));
 	const live = new Map((view.resources?.bindings ?? []).filter((b) => b.type === 'plain_text').map((b) => [b.name, String(b.text ?? '')]));
 	const want = new Map(Object.entries(config.vars ?? {}).map(([k, v]) => [k, String(v)]));
 	const removed = [...live.keys()].filter((k) => !want.has(k));
@@ -183,14 +184,14 @@ const want = Number(readFileSync('.nvmrc', 'utf8').trim().split('.')[0]);
 const have = Number(process.versions.node.split('.')[0]);
 if (have < want) fail(`Node ${have} is too old: .nvmrc asks for ${want}. Try \`nvm use\`.`);
 
-run('npm', ['run', 'typecheck'], 'typecheck');
-run('npm', ['run', 'lint'], 'lint');
-run('npm', ['test'], 'unit tests');
+run(['run', 'typecheck'], 'typecheck');
+run(['run', 'lint'], 'lint');
+run(['test'], 'unit tests');
 // Prints every palette on success; only the exit code and any complaint matter here.
 console.log('\n$ node scripts/palette.mjs > /dev/null');
-if (spawnSync('node', ['scripts/palette.mjs'], { stdio: ['ignore', 'ignore', 'inherit'] }).status !== 0) fail('colour contrast failed');
-run('npm', ['run', 'test:smoke'], 'smoke tests');
-run('npm', ['run', 'test:browser'], 'browser tests');
+if (spawnSync(NODE, ['scripts/palette.mjs'], { stdio: ['ignore', 'ignore', 'inherit'] }).status !== 0) fail('colour contrast failed');
+run(['run', 'test:smoke'], 'smoke tests');
+run(['run', 'test:browser'], 'browser tests');
 console.log('\n✓ local checks passed');
 if (localOnly) process.exit(0);
 
@@ -259,13 +260,13 @@ if (schemaStale) {
 	// a token it can be asked here, without one it is a dashboard download away.
 	console.log('✓ the API Shield schema recorded as uploaded matches the spec');
 	if (process.env.CLOUDFLARE_API_TOKEN) {
-		const check = spawnSync('node', ['scripts/shield-check.mjs'], { encoding: 'utf8' });
+		const check = spawnSync(NODE, ['scripts/shield-check.mjs'], { encoding: 'utf8' });
 		if (check.status === 0) console.log('✓ API Shield holds that schema (shield:check)');
 		else console.log(`⚠ API Shield does not hold the repo's schema:\n${check.stdout}`);
 	}
 }
 
-const deployOut = spawnSync('npm', ['run', 'deploy'], { encoding: 'utf8', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
+const deployOut = npm(['run', 'deploy']);
 process.stdout.write(deployOut.stdout ?? '');
 process.stderr.write(deployOut.stderr ?? '');
 if (deployOut.status !== 0) fail('deploy failed');
@@ -300,7 +301,7 @@ if (probe.status === 302 && /cloudflareaccess\.com/.test(probe.headers.get('loca
 } else if (probe.status === 200) {
 	const h = await probe.json().catch(() => ({}));
 	if (h.version === version && h.db === true && h.devAuthBypass === false) ok('/health is open (Bypass rule) and reports the new version, D1 up');
-	else bad(`/health is open but reports version ${h.version}, db ${h.db}, devAuthBypass ${h.devAuthBypass}`);
+	else bad(`/health is open but reports ${JSON.stringify({ version: h.version, db: h.db, devAuthBypass: h.devAuthBypass }).replace(/[\r\n]/g, ' ').slice(0, 200)}`);
 } else {
 	bad(`/health answered ${probe.status} to an anonymous request`);
 }
@@ -312,8 +313,7 @@ else bad(`/ answered ${root.status} to an anonymous request`);
 // A read against production D1, through the same binding config the Worker uses.
 const rows = JSON.parse(
 	capture(
-		'npx',
-		['wrangler', 'd1', 'execute', dbName, '--remote', '--json', '--config', CONFIG, '--command', 'SELECT COUNT(*) AS n FROM leave_types'],
+		['d1', 'execute', dbName, '--remote', '--json', '--config', CONFIG, '--command', 'SELECT COUNT(*) AS n FROM leave_types'],
 		'production D1 read',
 	),
 );
@@ -325,7 +325,7 @@ else bad('production D1 returned no leave types');
 // 2026-10-19 two edits in a row switched enforcement off without anything in
 // the dashboard looking wrong. Anonymous and read-only; see the script.
 console.log('\n$ npm run shield:probe');
-const shield = spawnSync('node', ['scripts/shield-probe.mjs', '--host', host], { encoding: 'utf8' });
+const shield = spawnSync(NODE, ['scripts/shield-probe.mjs', '--host', host], { encoding: 'utf8' });
 const verdict = (shield.stdout ?? '').trim().split('\n').filter((l) => /^[✓✗~-] /.test(l) || /^ {4}/.test(l));
 if (shield.status === 0) ok('API Shield blocks every schema violation at the edge');
 else {

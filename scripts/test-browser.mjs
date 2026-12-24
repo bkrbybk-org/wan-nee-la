@@ -28,20 +28,20 @@
  * `VISUAL_OUT=<dir>` keeps every shot and diff (CI uploads it).
  */
 
-import { spawn, spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { randomInt, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { decodePng, diffPng, encodePng } from './png.mjs';
+import { childEnv, findProgram, NODE, wrangler, WRANGLER } from './tools.mjs';
 
-const PORT = 8800 + Math.floor(Math.random() * 900);
+const PORT = randomInt(8800, 9700);
 const BASE = `http://127.0.0.1:${PORT}`;
 const ADMIN = 'admin@example.com';
 const STATE = mkdtempSync(join(tmpdir(), 'wnl-browser-'));
 const PROFILE = mkdtempSync(join(tmpdir(), 'wnl-chrome-'));
-const env = { ...process.env, WRANGLER_SEND_METRICS: 'false' };
 
 let pass = 0;
 let fail = 0;
@@ -65,9 +65,7 @@ function findChrome() {
 	const candidates = [
 		process.env.CHROME_PATH,
 		'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-		...['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].map(
-			(bin) => spawnSync('which', [bin], { encoding: 'utf8' }).stdout.trim(),
-		),
+		findProgram(['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']),
 	];
 	return candidates.find((p) => p && existsSync(p));
 }
@@ -108,16 +106,16 @@ let sqlite = null;
 
 function bootServer() {
 	server = spawn(
-		'npx',
+		NODE,
 		[
-			'wrangler', 'dev', '--config', 'wrangler.jsonc', '--port', String(PORT), '--persist-to', STATE,
+			WRANGLER, 'dev', '--config', 'wrangler.jsonc', '--port', String(PORT), '--persist-to', STATE,
 			'--var', 'DEV_AUTH_BYPASS:1', '--var', `DEV_EMAIL:${ADMIN}`,
 			// Placeholders: enough for the app to draw the bell and the invitation.
 			// Nothing is ever signed with them.
 			'--var', 'VAPID_PUBLIC_KEY:browser-test-public-key', '--var', 'VAPID_PRIVATE_KEY:browser-test-private-key',
 			'--var', 'LINE_CHANNEL_ACCESS_TOKEN:',
 		],
-		{ env, stdio: ['ignore', 'ignore', 'ignore'], detached: true },
+		{ env: childEnv, stdio: ['ignore', 'ignore', 'ignore'], detached: true },
 	);
 }
 
@@ -125,7 +123,7 @@ function migrate() {
 	const files = readdirSync('migrations').filter((f) => f.endsWith('.sql')).sort();
 	// The first through wrangler, so the file has the layout the dev server
 	// expects; the rest straight into it, as the smoke suite does.
-	const res = spawnSync('npx', ['wrangler', 'd1', 'execute', 'wan-nee-la', '--local', '--persist-to', STATE, '--file', `migrations/${files[0]}`], { env, encoding: 'utf8' });
+	const res = wrangler(['d1', 'execute', 'wan-nee-la', '--local', '--persist-to', STATE, '--file', `migrations/${files[0]}`]);
 	if (res.status !== 0) throw new Error(`migration failed: ${res.stderr.slice(0, 400)}`);
 	const found = [];
 	const walk = (dir) => {
@@ -137,7 +135,7 @@ function migrate() {
 	walk(join(STATE, 'v3', 'd1'));
 	sqlite = new DatabaseSync(found[0]);
 	sqlite.exec('PRAGMA busy_timeout = 10000');
-	for (const f of files.slice(1)) sqlite.exec(spawnSync('cat', [`migrations/${f}`], { encoding: 'utf8' }).stdout);
+	for (const f of files.slice(1)) sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'));
 }
 
 async function waitForServer() {

@@ -91,7 +91,7 @@ if (files.length > 0) {
 		process.exit(2);
 	}
 	const zone = await findZoneId(token, host, value('--zone'));
-	const all = await cfApi(token, `/zones/${zone}/schema_validation/schemas?omit_source=false`);
+	const all = await cfApi(token, `/zones/${encodeURIComponent(zone)}/schema_validation/schemas?omit_source=false`);
 	for (const s of all) {
 		if (!s.source) continue;
 		let print;

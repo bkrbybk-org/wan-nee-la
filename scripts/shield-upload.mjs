@@ -60,22 +60,25 @@ const api = (path, init) => cfApi(token, path, init);
 // so both routes leave rows that say which schema they are.
 const name = shieldFileName(fingerprintOf(spec));
 
-const uploaded = await api(`/zones/${zone}/schema_validation/schemas`, {
+const uploaded = await api(`/zones/${encodeURIComponent(zone)}/schema_validation/schemas`, {
 	method: 'POST',
 	body: JSON.stringify({ kind: 'openapi_v3', name, source, validation_enabled: flag('--activate') }),
 });
 const id = uploaded.schema?.schema_id ?? uploaded.schema_id;
 const ops = Object.values(spec.paths).reduce((n, item) => n + Object.keys(item).length, 0);
-console.log(`uploaded ${name} (${id}) — ${ops} operations, validation ${flag('--activate') ? 'enabled' : 'not enabled yet'}`);
+// For the log only: `id` itself stays as Cloudflare gave it, since --prune
+// compares against it to know which upload to keep.
+const shownId = String(id).replace(/[\r\n]/g, ' ');
+console.log(`uploaded ${name} (${shownId}) — ${ops} operations, validation ${flag('--activate') ? 'enabled' : 'not enabled yet'}`);
 // What `ship` compares against, so it can say when the edge falls behind the spec.
 recordUploaded(fingerprintOf(spec), 'shield:upload');
 console.log('recorded its fingerprint in scripts/shield-uploaded.json — commit it');
 
 if (flag('--prune')) {
-	const all = await api(`/zones/${zone}/schema_validation/schemas?omit_source=true`);
+	const all = await api(`/zones/${encodeURIComponent(zone)}/schema_validation/schemas?omit_source=true`);
 	const mine = all.filter((s) => s.name?.startsWith(NAME_PREFIX) && s.schema_id !== id);
 	for (const old of mine) {
-		await api(`/zones/${zone}/schema_validation/schemas/${old.schema_id}`, { method: 'DELETE' });
+		await api(`/zones/${encodeURIComponent(zone)}/schema_validation/schemas/${encodeURIComponent(old.schema_id)}`, { method: 'DELETE' });
 		console.log(`deleted older upload ${old.name}`);
 	}
 }

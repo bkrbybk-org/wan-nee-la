@@ -22,7 +22,12 @@ export async function cfApi(token, path, init = {}) {
 
 /** The zone whose name is the longest suffix of the hostname — api.x.example.com lives in example.com. */
 export async function findZoneId(token, host, given) {
-	if (given) return given;
+	if (given) {
+		// Typed on a command line and placed in a URL path that carries our token,
+		// so held to the shape a zone id has.
+		if (!/^[0-9a-f]{32}$/.test(given)) throw new Error('--zone takes a zone id: 32 hex characters, from the zone\'s Overview page.');
+		return given;
+	}
 	const parts = host.split('.');
 	for (let i = 0; i < parts.length - 1; i++) {
 		const candidate = parts.slice(i).join('.');
