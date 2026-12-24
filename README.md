@@ -365,8 +365,7 @@ Analytics.
 one for the GitHub Actions the workflows use. Nothing else is bumped on a
 timer. Security fixes for any package come from **Dependabot security
 updates**, a switch under the repository's *Settings → Code security*, not
-from this file. eslint is deliberately left out: from 10.10 it needs a package
-the organisation's npm registry refuses.
+from this file.
 
 ## Docs
 

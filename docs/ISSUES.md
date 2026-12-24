@@ -620,12 +620,14 @@ Nothing reported it because silence is also what a day with nobody away looks li
 
 ---
 
-## #48 — Dependency advisories, December 2026 `open`
+## #48 — Dependency advisories, December 2026 `resolved`
 
 `npm audit` on 2026-12-24: 15 findings (1 critical, 3 high, 11 moderate). Only Hono reaches production; the rest are build and lint tools, which CI's Trivy gate does not count.
 
-- **Hono 4.13.14** (moderate, fixed after 4.13.24). The one that deserved a test is GHSA-h7mg-cq63-vhpq: the default router can skip wildcard middleware for a path holding an encoded line break, and here authentication, the admin gate and the cross-origin check are all wildcard middleware. Tried against the built Worker, with `%0A`, `%0D` and `%E2%80%A8` in ids and addresses, unsigned, signed in as a non-admin, and cross-origin: **every real route still refused**. The only effect found is that a path matching no route, such as `/admin/%0A`, answers a 404 without the security headers. The other advisories are in features this app does not use (`mount()`, `csrf()`, `validator()`, `css`, the Lambda adapters). Not exploitable as far as tested, but worth taking soon.
+- **Hono 4.13.14** (moderate, affected through 4.13.24). The one that deserved a test is GHSA-h7mg-cq63-vhpq: the default router can skip wildcard middleware for a path holding an encoded line break, and here authentication, the admin gate and the cross-origin check are all wildcard middleware. Tried against the built Worker, with `%0A`, `%0D` and `%E2%80%A8` in ids and addresses, unsigned, signed in as a non-admin, and cross-origin: **every real route still refused**. The only effect found is that a path matching no route, such as `/admin/%0A`, answers a 404 without the security headers. The other advisories are in features this app does not use (`mount()`, `csrf()`, `validator()`, `css`, the Lambda adapters). Not exploitable as far as tested.
 - **Wrangler / miniflare / ws** (high) and **cross-spawn** (critical, Windows only): local tooling.
-- **typescript-eslint, minimatch, semver** (moderate): lint only. eslint itself is held at 10.9 by the npm registry policy; see `.github/dependabot.yml`.
+- **typescript-eslint, minimatch, semver** (moderate): lint only.
 
 Dependabot *alerts* are switched off for the repository, so nothing announces these. That is a setting under Settings → Code security.
+
+**Resolved 2026-12-24**, version `f9ffd3b8`: Hono 4.13.28, Wrangler 4.177.0, typescript-eslint 8.77.0, eslint 10.17.0 and the in-range transitive fixes; `npm audit` reports none. The same requests were tried again: `/admin/%0A` is now refused by authentication, headers and all. eslint had been held at 10.9 because the npm registry refused `@keyv/serialize`; a clean install with an empty cache now succeeds. Hono 5 and TypeScript 7 are out and were left for their own review. Dependabot alerts are still off.

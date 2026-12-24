@@ -79,7 +79,7 @@ Nothing here is urgent. Ordered by cost-to-benefit.
 | ~~4.13~~ | ~~Warn on config drift before deploying~~ | — | **Done** (2026-10-19): `ship` compares the config's vars with the serving version's and refuses before deploying if one would be overwritten or deleted; `--accept-var-changes` for a deliberate change, `--check-drift` to run it alone. `ship` also runs `shield:probe` after the deploy. |
 | ~~4.15~~ | ~~Fix the cron's weekdays~~ (ISSUES #46) | — | **Done** (2026-12-24): `MON-FRI`, and `test-line.mjs` refuses a numbered weekday in either config. |
 | ~~4.16~~ | ~~Make two smoke assertions independent of the date and the build id~~ (ISSUES #47) | — | **Done** (2026-12-24). |
-| 4.17 | Dependency advisories (ISSUES #48) | **Sonnet** | Hono to 4.13.25 or later, Wrangler past 4.170, and the in-range transitive fixes. Dependabot's PR #6 stops at Hono 4.13.16, which is not far enough. |
+| ~~4.17~~ | ~~Dependency advisories~~ (ISSUES #48) | — | **Done** (2026-12-24): Hono 4.13.28, Wrangler 4.177.0, eslint 10.17.0; `npm audit` clean. Hono 5 and TypeScript 7 wait for their own review. |
 
 ---
 
@@ -125,9 +125,8 @@ From the reviews of 2026-10-20 to 2026-11-03, by the ids they were proposed unde
 ## Suggested order
 
 1. **5.7** — decide carry-over before 1 January.
-2. **4.17** — the dependency advisories.
-3. **2.3** — `HEALTH_URL` plus a Bypass rule or service token, so the monitor starts watching.
-4. **2.4** — retire Personal leave from `/admin`, if that is still wanted.
-5. **3.4** — a rate-limiting rule on `/api/v1/*`.
-6. **1.2 / 1.3** — LINE, only if browser notifications turn out not to be enough.
-7. Features, as they are actually wanted.
+2. **2.3** — `HEALTH_URL` plus a Bypass rule or service token, so the monitor starts watching.
+3. **2.4** — retire Personal leave from `/admin`, if that is still wanted.
+4. **3.4** — a rate-limiting rule on `/api/v1/*`.
+5. **1.2 / 1.3** — LINE, only if browser notifications turn out not to be enough.
+6. Features, as they are actually wanted.

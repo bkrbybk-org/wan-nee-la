@@ -8,7 +8,7 @@ Updated: 2026-12-24
 
 ## Status
 
-Deployed and serving. Version `d6148907-4bb8-4c12-bcd0-b9395ac04537`, deployed 2026-12-24 with `npm run ship`, D1 `<database-id>` in APAC, behind Cloudflare Access on `<hostname>`. Production checks passed: the new version serves all traffic, `/health` and `/` both 302 to Access, production D1 answers, all twelve migrations are applied, and `shield:probe` stops all 17 violating requests at the edge (run again 2026-12-24, with no var drift).
+Deployed and serving. Version `f9ffd3b8-f679-4361-b1d0-e0b504e0a1df`, deployed 2026-12-24 with `npm run ship`, D1 `<database-id>` in APAC, behind Cloudflare Access on `<hostname>`. Production checks passed: the new version serves all traffic, `/health` and `/` both 302 to Access, production D1 answers, all twelve migrations are applied, and `shield:probe` stops all 17 violating requests at the edge (run again 2026-12-24, with no var drift).
 
 **In real use.** Twelve active users, 37 confirmed bookings, 32 holidays (21 of them 2027's), four leave types, 68 rows in the audit trail (read 2026-12-24). That changes what matters here: the shared surfaces now have a real audience, so note visibility, the audit trail and the privacy rules on `/u/:email` are load-bearing rather than theoretical.
 
@@ -186,7 +186,7 @@ It is built against its own worst failure mode — passing while testing nothing
 
 ## Open items
 
-**No known bugs.** The digest that never went out on a Friday (#46) and two faulty smoke assertions (#47) were found and fixed on 2026-12-24. Dependency advisories are open, none found exploitable here (#48). The 2026-12-24 review, which found these, read the server side — entry point, routes, auth, booking rules, D1 access, push and digests — and turned up nothing else that misbehaves; the views, the browser script and the switched-off LINE sender were left to their test suites. The 2026-08-25 audit and the 2026-09-13 review both found and fixed what they turned up — the second a quota overdraw when moving a booking across New Year (#36) — and each fix is covered by a test or, where a test could not reach it, recorded in [ISSUES.md](ISSUES.md).
+**No known bugs.** The digest that never went out on a Friday (#46) and two faulty smoke assertions (#47) were found and fixed on 2026-12-24, and `npm audit` is clean again (#48). The 2026-12-24 review, which found these, read the server side — entry point, routes, auth, booking rules, D1 access, push and digests — and turned up nothing else that misbehaves; the views, the browser script and the switched-off LINE sender were left to their test suites. The 2026-08-25 audit and the 2026-09-13 review both found and fixed what they turned up — the second a quota overdraw when moving a booking across New Year (#36) — and each fix is covered by a test or, where a test could not reach it, recorded in [ISSUES.md](ISSUES.md).
 
 What follows is decisions, unfinished configuration, accepted trade-offs and debt — not defects.
 
@@ -221,7 +221,7 @@ Nothing here is urgent; all of it is confirmed present. Owners and ordering in [
 - The API Shield schema is uploaded by hand. Changing what one of the ten JSON operations accepts means `npm run openapi:shield` and a re-upload in the same change, or real requests get a 403. Since 2026-10-20 `ship` warns when the spec validates differently from the schema recorded as uploaded (`scripts/shield-uploaded.json`, a fingerprint of paths, parameters and bodies only) — a record kept by hand after a dashboard upload, so it is only as true as that habit. `npm run shield:check` fingerprints an actual schema — downloaded, or fetched with a read token — to check it against the repo.
 - Deploy is manual, by choice. Deploy-on-merge would put a Cloudflare API token and the infrastructure ids into a public repo's settings.
 
-Dependencies need a round: 15 advisories on 2026-12-24, of which only Hono's reaches production (#48). SonarCloud's gate is red too: no coverage report, and findings in `scripts/` only — `PATH` lookups, logging, `http://localhost` — with nothing in `src/`.
+Dependencies are clean: `npm audit` reports none after the 2026-12-24 round (#48). SonarCloud's gate is red: no coverage report, and findings in `scripts/` only — `PATH` lookups, logging, `http://localhost` — with nothing in `src/`.
 
 ---
 
@@ -230,11 +230,10 @@ Dependencies need a round: 15 advisories on 2026-12-24, of which only Hono's rea
 [PLAN.md](PLAN.md) is the full backlog, with an owner and a reason per item. The short version:
 
 1. **Owner** — decide carry-over before 1 January (PLAN 5.7).
-2. Dependency advisories (#48).
-3. **Owner** — `HEALTH_URL` plus a Bypass rule or service token, so the uptime monitor starts (#18).
-4. **Owner** — retire Personal leave from `/admin`, if still wanted (#39).
-5. **Owner** — a rate-limiting rule on `/api/v1/*` (PLAN 3.4).
-6. LINE (#2), only if browser notifications turn out not to be enough.
+2. **Owner** — `HEALTH_URL` plus a Bypass rule or service token, so the uptime monitor starts (#18).
+3. **Owner** — retire Personal leave from `/admin`, if still wanted (#39).
+4. **Owner** — a rate-limiting rule on `/api/v1/*` (PLAN 3.4).
+5. LINE (#2), only if browser notifications turn out not to be enough.
 
 Features — iCal, team grouping, coverage scoped to a team — are in PLAN.md section 5. None are needed for the app to do its job.
 
@@ -269,7 +268,7 @@ Features — iCal, team grouping, coverage scoped to a team — are in PLAN.md s
 
 ## Change log
 
-- **2026-12-24** — Review and documentation cross-check; and what it found, fixed. The digest cron ran Sunday–Thursday, so no Friday ever got one: now `MON-FRI`, with a test that refuses numbers (#46). A smoke check failed every December and another at random, about one run in 25 (#47). Dependencies have fallen behind and are still open (#48). 2027's announced holidays are in, so that item is closed. ARCHITECTURE's schema block gained the 0012 index and the `yearend` kind; README's suite, screenshot, feed and bundle figures corrected.
+- **2026-12-24** — Review and documentation cross-check; and what it found, fixed. The digest cron ran Sunday–Thursday, so no Friday ever got one: now `MON-FRI`, with a test that refuses numbers (#46). A smoke check failed every December and another at random, about one run in 25 (#47). Then the dependencies: Hono 4.13.28, Wrangler 4.177.0 and eslint 10.17.0 clear all 15 advisories (#48). 2027's announced holidays are in, so that item is closed. ARCHITECTURE's schema block gained the 0012 index and the `yearend` kind; README's suite, screenshot, feed and bundle figures corrected.
 - **2026-11-04** — Someone over their allowance can edit their bookings again, as long as the edit asks for no more days than the booking already holds: a note, a shorter range, the same days moved. Before, every edit of that type was refused with "No annual leave left", and the form held its button to match; lengthening one is still refused. A display name is saved as one line — line breaks, other control characters and text-direction overrides become spaces — and the digests clean the names they print, because a line break in a name could add a line such as "Somchai W — Sick" to the company digest (found by the security audit). On a phone, a month that runs into a sixth week (November 2026) has 48px day cells instead of 56px, so the day card still starts on an 812px screen under both banners; this had turned CI red on 1 November, Dependabot's pull requests included. The phone's folded Upcoming shows four days again when today's group is hidden above. Two date-dependent smoke checks fixed: from a December week the "next year" fixture's ranges ran into the year after, which has an allowance of its own. PLAN gained §6, the open suggestions by id. Dependabot's next two merged and deployed: Hono 4.13.14, Wrangler 4.156 and SonarQube action 8.4; `npm audit` is clean for production dependencies, and its 12 moderate `minimatch` advisories sit in the eslint dev chain, held at 10.9 by the registry policy.
 - **2026-10-27** — Admin People shows each person's days used against their allowance ("4.5 / 10"), red when over, so who is overdrawn or has most left reads off the roster. A person's admin page lists the latest changes others made to their leave — booked for them, moved, removed — with a link to the rest in Activity. Dependabot's first two pull requests merged: Wrangler 4.152 and the workflow's `upload-artifact` v7 and SonarQube action 8.3; `npm audit` then found an undici advisory in Wrangler's local server, cleared in range by Wrangler 4.153.
 
