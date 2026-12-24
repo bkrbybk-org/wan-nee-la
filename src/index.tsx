@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { routePath } from 'hono/route';
 import { authenticate, isService } from './auth/access.ts';
 import { bangkokToday } from './domain/dates.ts';
 import * as db from './repo/db.ts';
@@ -265,7 +266,7 @@ app.onError((err, c) => {
 		JSON.stringify({
 			event: 'unhandled-error',
 			method: c.req.method,
-			route: c.req.routePath,
+			route: routePath(c),
 			error: err.name,
 			message: err.message.slice(0, 500),
 			stack: err.stack?.split('\n').slice(1, 6).join('\n'),

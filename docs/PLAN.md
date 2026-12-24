@@ -80,6 +80,7 @@ Nothing here is urgent. Ordered by cost-to-benefit.
 | ~~4.15~~ | ~~Fix the cron's weekdays~~ (ISSUES #46) | — | **Done** (2026-12-24): `MON-FRI`, and `test-line.mjs` refuses a numbered weekday in either config. |
 | ~~4.16~~ | ~~Make two smoke assertions independent of the date and the build id~~ (ISSUES #47) | — | **Done** (2026-12-24). |
 | ~~4.17~~ | ~~Dependency advisories~~ (ISSUES #48) | — | **Done** (2026-12-24): Hono 4.13.28, Wrangler 4.177.0, eslint 10.17.0; `npm audit` clean. Hono 5 and TypeScript 7 wait for their own review. |
+| 4.18 | Hono 5 | **Opus** | Reviewed 2026-12-24 against 5.0.5: all suites and the auth probes pass, and the one code change it needed is in. Take the latest 5.x in mid-January 2027, once it has settled (five patches in its first two weeks, two with security fixes) and the office is back. 4.x is still maintained. |
 
 ---
 
