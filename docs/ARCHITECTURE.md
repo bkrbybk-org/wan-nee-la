@@ -14,7 +14,7 @@ Name: วันนี้ลา — "on leave today".
 | Auth | Cloudflare Access (configured manually by owner) | Worker reads identity from the Access JWT. No password, no session store. |
 | Client JS | esbuild IIFE bundles into `public/` | Same pattern as a sibling Workers project (`build:client`). Progressive enhancement only. |
 | Notify | Web Push (VAPID); LINE Messaging API behind `LINE_ENABLED`, off by default | Push is free; LINE bills per group member. LINE Notify is dead (ISSUES.md #1). |
-| Schedule | Workers Cron Trigger `0 2 * * 1-5` | 02:00 UTC = 09:00 Asia/Bangkok, Mon–Fri. Thailand has no DST, so the offset is fixed at UTC+7. The weekday range is evaluated in UTC and only matches the Bangkok week because 02:00 UTC is the same calendar day there. |
+| Schedule | Workers Cron Trigger `0 2 * * MON-FRI` | 02:00 UTC = 09:00 Asia/Bangkok, Mon–Fri. Thailand has no DST, so the offset is fixed at UTC+7. The weekday range is evaluated in UTC and only matches the Bangkok week because 02:00 UTC is the same calendar day there. Days are named, never numbered: Cloudflare counts from 1 = Sunday, so the `1-5` used until 2026-12-24 was Sunday to Thursday ([ISSUES.md](ISSUES.md) #46). |
 | Dates | `YYYY-MM-DD` strings, Bangkok-local | Leave is a calendar concept, not an instant. Storing UTC timestamps causes off-by-one-day bugs at the boundary. |
 
 ## Auth model
@@ -114,6 +114,7 @@ CREATE TABLE leave_audit (
 );
 CREATE INDEX idx_audit_at    ON leave_audit (at DESC);
 CREATE INDEX idx_audit_leave ON leave_audit (leave_id);
+CREATE INDEX idx_audit_subject ON leave_audit (subject_email, leave_id, id); -- (0012)
 
 CREATE TABLE holidays (
   date   TEXT PRIMARY KEY,                 -- YYYY-MM-DD
@@ -134,11 +135,11 @@ CREATE INDEX idx_push_user ON push_subscriptions (user_email);
 -- Keyed per date, kind and channel, so no post can suppress another (0004, 0008).
 CREATE TABLE notification_runs (
   date     TEXT NOT NULL,
-  kind     TEXT NOT NULL,                  -- daily | week
+  kind     TEXT NOT NULL,                  -- daily | week | yearend
   channel  TEXT NOT NULL,                  -- line | push
   sent_at  TEXT NOT NULL,
   people   INTEGER NOT NULL,
-  status   TEXT NOT NULL,                  -- pending | sent | failed
+  status   TEXT NOT NULL,                  -- pending | sent | skipped_empty | failed
   error    TEXT,
   PRIMARY KEY (date, kind, channel)
 );
@@ -198,7 +199,9 @@ Self-serve model (owner's decision): a POST creates a `confirmed` row directly. 
 
 ## The 09:00 notification
 
-`scheduled()` handler, cron `0 2 * * 1-5` — 02:00 UTC, which is 09:00 in Bangkok on the same calendar day. Cron's day-of-week field is evaluated in UTC, so `1-5` only lines up with the Bangkok week because of that; move the hour past 17:00 UTC and the weekdays silently shift.
+`scheduled()` handler, cron `0 2 * * MON-FRI` — 02:00 UTC, which is 09:00 in Bangkok on the same calendar day. Cron's day-of-week field is evaluated in UTC, so `MON-FRI` only lines up with the Bangkok week because of that; move the hour past 17:00 UTC and the weekdays silently shift.
+
+Days are named, never numbered: Cloudflare counts from 1 = Sunday, so the `1-5` used until 2026-12-24 was Sunday to Thursday ([ISSUES.md](ISSUES.md) #46).
 
 1. Compute today in Asia/Bangkok.
 2. Weekend → `skipped_weekend`; a date in `holidays` → `skipped_holiday`. Nothing is written. The cron already excludes weekends; this check stays the authority, since only it knows about holidays.

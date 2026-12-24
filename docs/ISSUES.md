@@ -161,7 +161,7 @@ Hence the `holidays` table + admin editor, not a constant in the source.
 
 Add those via `/admin/holidays`. A missing holiday is not cosmetic: leave booked across it silently costs the employee a day of quota.
 
-**2026-10-20: a reminder.** From 1 October to the end of January, an admin sees a banner on the calendar and on `/admin` while the coming year holds nothing but its fixed-date holidays, linking to the importer (`holidayGap` in `src/domain/holidays.ts`). The first version compared the count with the year before, and production showed why that fails on the first try: its 2026 starts in August, so the seeded 2027 already "had more". On 2026-10-20 production's 2027 is exactly the 15 seeded holidays, so the banner is showing. Still open in the sense that nothing *fetches* the announcement; the reminder makes forgetting it unlikely.
+**2026-10-20: a reminder.** From 1 October to the end of January, an admin sees a banner on the calendar and on `/admin` while the coming year holds nothing but its fixed-date holidays, linking to the importer (`holidayGap` in `src/domain/holidays.ts`). The first version compared the count with the year before, and production showed why that fails on the first try: its 2026 starts in August, so the seeded 2027 already "had more". On 2026-10-20 production's 2027 was exactly the 15 seeded holidays, so the banner was showing; by 2026-12-24 the owner had entered the year (21 holidays, with Makha, Visakha and Asarnha Bucha and the substitution days). Still open in the sense that nothing *fetches* the announcement; the reminder makes forgetting it unlikely.
 
 
 **Partly addressed.** `/admin` now accepts a pasted list — dates and names separated by a space, comma, tab or semicolon, `#` comments ignored — and refuses the whole import if any line fails to parse, since a half-imported holiday notice silently draws down everyone's quota on the days that were dropped.
@@ -291,7 +291,7 @@ Options: add an Access **Bypass** rule for `/health` (it deliberately exposes no
 
 Worth doing whichever way, because right now nothing watches this deployment.
 
-**2026-09-18:** the monitor exists — `.github/workflows/uptime.yml` checks `/health` every 15 minutes and fails, which emails, unless it gets a 200 with D1 up, Access configured and the dev bypass off. It supports both options above, and names which one is missing when it gets a 302. `/health` now answers 503 when D1 is down, so a status-code-only monitor would notice too. What is left is the owner's: the `HEALTH_URL` secret, plus either the Bypass rule or the two service-token secrets. Until `HEALTH_URL` exists the workflow passes and says it is not configured.
+**2026-09-18:** the monitor exists — `.github/workflows/uptime.yml` checks `/health` every 15 minutes and fails, which emails, unless it gets a 200 with D1 up, Access configured and the dev bypass off. It supports both options above, and names which one is missing when it gets a 302. `/health` now answers 503 when D1 is down, so a status-code-only monitor would notice too. What is left is the owner's: the `HEALTH_URL` secret, plus either the Bypass rule or the two service-token secrets. Until `HEALTH_URL` exists the workflow passes and says it is not configured — still the case on 2026-12-24, so its unbroken run of green means "not checked", not "healthy".
 
 ---
 
@@ -592,3 +592,40 @@ Chips and bars are `<a>` links, and a browser lets you drag a link — to the ad
 
 How long it was broken is not known: the smoke suite checks the HTML, not what the script does with it, and drag-to-move had only ever been checked by hand. Fixed by refusing the native drag on chips (`dragstart` → `preventDefault`), which leaves the pointer events flowing and a click still opening the link. The browser test now drags a bar from Tuesday to Thursday and reads the moved date back from the database, on every `npm run ship` and in CI.
 
+---
+
+## #46 — No digest had ever gone out on a Friday `resolved`
+
+Found 2026-12-24 by checking the schedule against Cloudflare's documentation and production's own log.
+
+The cron was `0 2 * * 1-5`, meant as Monday to Friday. Cloudflare counts weekdays from **1 = Sunday** to 7 = Saturday, unlike Unix cron, so it meant Sunday to Thursday. Its documentation says so, and gives `mon-fri` or `2-6` for weekdays.
+
+What production shows, reading `notification_runs` for the ten weeks since push began working on 2026-10-15:
+
+- 32 daily digests: eight each on Monday, Tuesday, Wednesday and Thursday, and none on a Friday.
+- Six working Fridays with somebody away and nothing sent: 16 and 30 October, 27 November, 4, 11 and 18 December.
+- The year-end reminder went out on **Sunday** 1 November at 09:01, not on the month's first weekday as designed. It has no weekend check of its own, since the cron was trusted to provide one.
+
+Nothing reported it because silence is also what a day with nobody away looks like, and Sunday's extra run answers `skipped_weekend` in a log nobody reads. History pruning also skips Fridays, which does not matter.
+
+**Fixed 2026-12-24**, version `d6148907`: `0 2 * * MON-FRI` in `wrangler.jsonc` and in the gitignored `wrangler.local.jsonc`, the one a deploy uses. Names rather than `2-6`, so nobody has to know the numbering, and `scripts/test-line.mjs` fails on anything else in either file. Wrangler reported the new schedule on deploy; no Friday has been observed yet. The next two Fridays, 25 December and 1 January, are holidays and rightly silent, so the first that can prove it is 8 January 2027, if somebody is away.
+
+---
+
+## #47 — Two smoke assertions failed for reasons that were not the app's `resolved`
+
+**`a colleague can see someone's schedule`** fails from early December to the 31st. The fixtures book about four weeks ahead, which by then is January, while the check opens `/u/:email` without a year and so gets this year's page, where those bookings are not. Failing on 2026-12-24 with everything else green. While it does, `npm run ship` refuses to deploy and CI on any push goes red. **Fixed 2026-12-24:** the check asks for the fixture's own year (`?y=${MON.slice(0, 4)}`), as the one for the booked month already did.
+
+**`consistency: days are written out, never "3d"`** fails about one run in 25. It looks for a digit, `d` and `<` anywhere on `/me`, and the footer prints the first eight characters of the version id: one ending in a digit and `d` matches. It failed Dependabot's PR #5 on 2026-11-08, and is a likely explanation for the one unexplained failure inside `ship` on 2026-10-21. **Fixed 2026-12-24:** the check leaves the footer out.
+
+---
+
+## #48 — Dependency advisories, December 2026 `open`
+
+`npm audit` on 2026-12-24: 15 findings (1 critical, 3 high, 11 moderate). Only Hono reaches production; the rest are build and lint tools, which CI's Trivy gate does not count.
+
+- **Hono 4.13.14** (moderate, fixed after 4.13.24). The one that deserved a test is GHSA-h7mg-cq63-vhpq: the default router can skip wildcard middleware for a path holding an encoded line break, and here authentication, the admin gate and the cross-origin check are all wildcard middleware. Tried against the built Worker, with `%0A`, `%0D` and `%E2%80%A8` in ids and addresses, unsigned, signed in as a non-admin, and cross-origin: **every real route still refused**. The only effect found is that a path matching no route, such as `/admin/%0A`, answers a 404 without the security headers. The other advisories are in features this app does not use (`mount()`, `csrf()`, `validator()`, `css`, the Lambda adapters). Not exploitable as far as tested, but worth taking soon.
+- **Wrangler / miniflare / ws** (high) and **cross-spawn** (critical, Windows only): local tooling.
+- **typescript-eslint, minimatch, semver** (moderate): lint only. eslint itself is held at 10.9 by the npm registry policy; see `.github/dependabot.yml`.
+
+Dependabot *alerts* are switched off for the repository, so nothing announces these. That is a setting under Settings → Code security.

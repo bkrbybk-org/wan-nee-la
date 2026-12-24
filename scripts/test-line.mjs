@@ -2,6 +2,7 @@
 // Unit tests for src/notify/line.ts — webhook signature verification, group-id
 // extraction, and the digest text. No network: pushText is not exercised here.
 // Run: npm run test:line
+import { existsSync, readFileSync } from 'node:fs';
 import { buildDigest, buildWeekAhead, groupIdFromWebhook, timingSafeEqual, verifyLineSignature } from '../src/notify/line.ts';
 
 let failures = 0;
@@ -184,6 +185,18 @@ const bigWeek = buildWeekAhead(
 	Array.from({ length: 400 }, (_, i) => entry({ user_email: `p${i}@x.com`, display_name: `P${i}`, start_date: MON, end_date: MON, days_total: 1 })),
 );
 check('week: clamped below the LINE limit', bigWeek.length <= 4900, `length ${bigWeek.length}`);
+
+// ---------------------------------------------------------------------------------------
+// The schedule. Cloudflare's weekdays run 1 = Sunday to 7 = Saturday, so a numeric
+// "1-5" is Sunday to Thursday and Fridays go silent (docs/ISSUES.md #46). The local
+// config is the one that deploys, so it is held to the same rule where it exists.
+// ---------------------------------------------------------------------------------------
+
+for (const file of ['wrangler.jsonc', 'wrangler.local.jsonc']) {
+	if (!existsSync(file)) continue;
+	const crons = /"crons":\s*\[([^\]]*)\]/.exec(readFileSync(file, 'utf8'))?.[1].trim();
+	eq(`schedule: 09:00 Bangkok, Monday to Friday by name (${file})`, crons, '"0 2 * * MON-FRI"');
+}
 
 console.log(failures === 0 ? '\nAll LINE tests passed.' : `\n${failures} failure(s).`);
 process.exit(failures === 0 ? 0 : 1);

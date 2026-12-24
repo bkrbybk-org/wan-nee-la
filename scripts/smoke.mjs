@@ -1109,7 +1109,10 @@ async function main() {
 		check('consistency: Cancel before Save, on the right', /class="actions form-actions">\s*<a class="btn text"[^>]*>Cancel<\/a>\s*<button type="submit" class="btn primary">Save/.test(anan), 'button order');
 		const hol = await (await fetch(`${BASE}/admin/holidays?y=2026`)).text();
 		check('consistency: removing a holiday asks first', !hol.includes('action="/admin/holiday/delete"') || /<details class="ask-once">[^]*?action="\/admin\/holiday\/delete"/.test(hol), 'one-click delete');
-		check('consistency: days are written out, never "3d"', !/\d(\.\d)?d</.test(await (await fetch(`${BASE}/me`)).text()), '"Nd" on /me');
+		// Without the footer: its build id is random hex, and one ending in a digit
+		// and a "d" reads as "3d" about one run in 25 (docs/ISSUES.md #47).
+		const meBody = (await (await fetch(`${BASE}/me`)).text()).replace(/<footer[^]*?<\/footer>/, '');
+		check('consistency: days are written out, never "3d"', !/\d(\.\d)?d</.test(meBody), '"Nd" on /me');
 		check('consistency: /book has one way back, above the heading', (await (await fetch(`${BASE}/book`)).text()).match(/class="back-link"/g)?.length === 1, 'back links');
 	}
 
@@ -1266,7 +1269,10 @@ async function main() {
 	eq('and every type is untouched', d1Rows("SELECT COUNT(*) AS n FROM leave_types WHERE code = 'sneaky' OR active = 0 OR label_en = 'x'")[0]?.n, 0);
 
 	// --- per-person page: schedule is shared, balances are not ---------------
-	const otherViewsAdmin = await (await fetch(`${BASE}/u/${encodeURIComponent(ADMIN)}`)).text();
+	// The fixtures' own year, not today's: they are booked about four weeks out,
+	// so from early December they are next January's, and this year's page is
+	// rightly without them (docs/ISSUES.md #47).
+	const otherViewsAdmin = await (await fetch(`${BASE}/u/${encodeURIComponent(ADMIN)}?y=${MON.slice(0, 4)}`)).text();
 	check('a colleague can see someone\'s schedule', otherViewsAdmin.includes('my-row'), 'schedule missing');
 	check('but a colleague\'s rows do not open their bookings', !otherViewsAdmin.includes('class="my-link" href='), 'rows link to someone else\'s booking');
 	check('but not their balances', !otherViewsAdmin.includes('class="balances"'), 'balances leaked to a colleague');

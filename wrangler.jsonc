@@ -68,9 +68,13 @@
 	// The day-of-week field is evaluated in UTC, so it only lines up with the
 	// Bangkok week because 02:00 UTC is the same calendar day in Bangkok (09:00).
 	// Moving this later than 17:00 UTC would put the fire on the next Bangkok day
-	// and silently shift the weekdays; the hour and the 1-5 belong together.
+	// and silently shift the weekdays; the hour and the weekdays belong together.
+	//
+	// Named days, never numbers. Cloudflare counts from 1 = Sunday, so the 1-5
+	// this used to say was Sunday to Thursday, and no digest went out on a Friday
+	// for ten weeks (docs/ISSUES.md #46). scripts/test-line.mjs refuses a number.
 	"triggers": {
-		"crons": ["0 2 * * 1-5"],
+		"crons": ["0 2 * * MON-FRI"],
 	},
 
 	"vars": {

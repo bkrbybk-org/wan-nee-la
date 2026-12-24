@@ -3,7 +3,7 @@
 The original build plan (phases 0–5) is delivered and has been removed; what it
 produced is described in [PROGRESS.md](PROGRESS.md). This is the forward plan,
 rewritten 2026-08-16 after a security review and a technical-debt sweep, and
-brought back in line with the code on 2026-09-13, 2026-09-18, 2026-09-19, 2026-10-18 and 2026-10-20.
+brought back in line with the code on 2026-09-13, 2026-09-18, 2026-09-19, 2026-10-18, 2026-10-20 and 2026-12-24.
 
 ## How work is assigned
 
@@ -24,7 +24,7 @@ Nothing here needs code.
 
 | # | Task | Why it blocks |
 | --- | --- | --- |
-| ~~1.1~~ | ~~Sign in through a browser~~ | **Done.** Ten active users; the first became the admin. |
+| ~~1.1~~ | ~~Sign in through a browser~~ | **Done.** Twelve active users (2026-12-24); the first became the admin. |
 | 1.2 | Switch on LINE, if wanted | Off by default behind `LINE_ENABLED` since 2026-09-06. Channel, bot in the group, Access **Bypass** rule on `/line/webhook`, two `wrangler secret put` calls, then `"LINE_ENABLED": "1"` and a redeploy. Steps in the [README](../README.md#turning-on-the-line-post). |
 | 1.3 | Check the LINE message allowance | Billing is per group member. Up to ~520 messages/month for a 20-person group; the Thai free plan is about 300 ([ISSUES.md](ISSUES.md) #2). Moot while 1.2 stays off. |
 | ~~1.4~~ | ~~Prove a push arrives~~ ([ISSUES.md](ISSUES.md) #23, #31) | **Done** (2026-10-14/15): a fresh keypair and a real `VAPID_SUBJECT`; subscriptions through Google and Apple; **Send a test** accepted, and the 09:00 digest on 2026-10-15 recorded `sent`. What remains is people: each colleague turns the bell on in their own browser (on iPhone, from the Home Screen app — #21). |
@@ -40,7 +40,7 @@ These are policy questions. Each has a recommendation; none should be decided by
 | ~~2.1~~ | ~~**Leave notes are readable by everyone** ([ISSUES.md](ISSUES.md) #17).~~ | **Done:** per-note choice, private by default. |
 | ~~2.2~~ | ~~**No audit trail on retroactive changes** ([ISSUES.md](ISSUES.md) #8).~~ | **Done:** `leave_audit`, written in the same batch as each change. |
 | 2.3 | **Nothing monitors the deployment** ([ISSUES.md](ISSUES.md) #18). | **Monitor built** (2026-09-18): `.github/workflows/uptime.yml`, every 15 minutes. Needs the `HEALTH_URL` secret, and a way past Access — a Bypass rule on `/health`, or a service token in `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`. The token keeps `/health` private; the Bypass is simpler. |
-| 2.4 | **Retire Personal leave?** ([ISSUES.md](ISSUES.md) #39). Asked to be removed, but it has one confirmed booking, so it cannot be deleted without hiding that day. | **Mechanism done** (2026-09-18): `/admin/types` → untick *offered* → **Save**. Left to the owner because it changes what everyone can book. |
+| 2.4 | **Retire Personal leave?** ([ISSUES.md](ISSUES.md) #39). Asked to be removed, but it has two confirmed bookings (2026-12-24), so it cannot be deleted without hiding that day. | **Mechanism done** (2026-09-18): `/admin/types` → untick *offered* → **Save**. Left to the owner because it changes what everyone can book. |
 
 ---
 
@@ -77,6 +77,9 @@ Nothing here is urgent. Ordered by cost-to-benefit.
 | ~~4.12~~ | ~~One command for the release order~~ | — | **Done** (2026-09-18): `npm run ship` — local checks, then deploy, then production checks, stopping at the first failure. Docs, commit and push stay manual on purpose. |
 | 4.14 | Keep the API Shield schema current automatically | **Owner** | **Half done** (2026-09-21): `npm run shield:upload` uploads `dist/wan-nee-la-openapi-<fingerprint>.json` through the API, with `--activate` and `--prune`. It needs a token with the API Gateway permission, which is the owner's to mint; until that exists the upload is still a dashboard errand. Wiring it into `ship` should wait until the token does. Meanwhile `ship` warns when the spec validates differently from the schema recorded as uploaded (2026-10-20), and `shield:check` compares an actual uploaded schema with the repo (2026-10-21). |
 | ~~4.13~~ | ~~Warn on config drift before deploying~~ | — | **Done** (2026-10-19): `ship` compares the config's vars with the serving version's and refuses before deploying if one would be overwritten or deleted; `--accept-var-changes` for a deliberate change, `--check-drift` to run it alone. `ship` also runs `shield:probe` after the deploy. |
+| ~~4.15~~ | ~~Fix the cron's weekdays~~ (ISSUES #46) | — | **Done** (2026-12-24): `MON-FRI`, and `test-line.mjs` refuses a numbered weekday in either config. |
+| ~~4.16~~ | ~~Make two smoke assertions independent of the date and the build id~~ (ISSUES #47) | — | **Done** (2026-12-24). |
+| 4.17 | Dependency advisories (ISSUES #48) | **Sonnet** | Hono to 4.13.25 or later, Wrangler past 4.170, and the in-range transitive fixes. Dependabot's PR #6 stops at Hono 4.13.16, which is not far enough. |
 
 ---
 
@@ -92,7 +95,7 @@ None of these are needed for the app to do its job. Rough value order.
 | 5.4 | Team grouping and filtering | **Sonnet** | The calendar shows everyone. Worth doing when the roster makes it unreadable, not before. |
 | ~~5.5~~ | ~~Coverage warnings~~ | — | **Done:** shown under the booking form, roster-wide; see 5.8. |
 | 5.6 | Deploy on merge to main | **Opus** | Deliberately not set up: it puts a Cloudflare API token and the infrastructure ids into repository settings for a public repo. Revisit when more than one person merges. |
-| 5.7 | Carry-over of unused leave | **Owner** then **Opus** | An explicit v1 non-goal. Confirm before January. Until then `/admin/year-end` shows what is unbooked, and November's reminder tells each person. The ledger underneath is now sound — since 2026-09-09 leave is charged to the year it starts in, a year with no quota rows falls back to `default_days`, and moving a booking across New Year is checked against the year it lands in — so carry-over would be an adjustment on a correct per-year balance rather than a repair of one. |
+| 5.7 | Carry-over of unused leave | **Owner** then **Opus** | An explicit v1 non-goal. **Due now**: January is a week away as of 2026-12-24. Until then `/admin/year-end` shows what is unbooked, and November's reminder tells each person. The ledger underneath is now sound — since 2026-09-09 leave is charged to the year it starts in, a year with no quota rows falls back to `default_days`, and moving a booking across New Year is checked against the year it lands in — so carry-over would be an adjustment on a correct per-year balance rather than a repair of one. |
 | 5.8 | Sharpen the coverage warning with teams | **Sonnet** | It counts the whole roster ("3 of 4 away"). With 5.4 it could count the people who actually cover for each other. |
 | ~~5.9~~ | ~~An admin UI for leave types~~ | — | **Done** (2026-09-18): add, edit, retire, and delete a type nobody has booked. |
 
@@ -121,8 +124,10 @@ From the reviews of 2026-10-20 to 2026-11-03, by the ids they were proposed unde
 
 ## Suggested order
 
-1. **2.3** — `HEALTH_URL` plus a Bypass rule or service token, so the monitor starts watching.
-2. **2.4** — retire Personal leave from `/admin`, if that is still wanted.
-3. **3.4** — a rate-limiting rule on `/api/v1/*`.
-4. **1.2 / 1.3** — LINE, only if browser notifications turn out not to be enough.
-5. Features, as they are actually wanted.
+1. **5.7** — decide carry-over before 1 January.
+2. **4.17** — the dependency advisories.
+3. **2.3** — `HEALTH_URL` plus a Bypass rule or service token, so the monitor starts watching.
+4. **2.4** — retire Personal leave from `/admin`, if that is still wanted.
+5. **3.4** — a rate-limiting rule on `/api/v1/*`.
+6. **1.2 / 1.3** — LINE, only if browser notifications turn out not to be enough.
+7. Features, as they are actually wanted.

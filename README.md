@@ -11,7 +11,7 @@ Employee leave tracker on Cloudflare Workers. "wan nee la" is Thai for *on leave
 - For admins: quotas, leave types, public holidays (paste a year's list), and a CSV export for HR.
 - Behind Cloudflare Access. Material 3 interface in English or Thai, mobile and laptop layouts, System/Light/Dark themes.
 
-Hono + Hono JSX (SSR) + D1. No frontend framework; the client bundle is ~15kb of progressive enhancement and every page works without it.
+Hono + Hono JSX (SSR) + D1. No frontend framework; the client bundle is ~18kb of progressive enhancement and every page works without it.
 
 ## Setup
 
@@ -77,9 +77,10 @@ as the main checkout.
 npm run typecheck && npm run lint && npm test
 ```
 
-`npm test` runs seven suites — date arithmetic, booking rules, the LINE digest,
+`npm test` runs nine suites — date arithmetic, booking rules, the LINE digest,
 Web Push against RFC 8291's worked example, holiday-list parsing, the leave
-reports behind the HR export, and the string catalogue's own health — then checks that `public/openapi.yaml` accounts
+reports behind the HR export, the development sign-in bypass, migration
+tracking, and the string catalogue's own health — then checks that `public/openapi.yaml` accounts
 for every route, that the committed `public/openapi.json` still matches it
 (`npm run build:spec` regenerates it), and that the API Shield copy still
 builds from it.
@@ -106,8 +107,9 @@ passing on nothing. CI runs it, and so does `npm run ship`.
 `BROWSER_SHOTS=<dir> npm run test:browser` also saves screenshots of the phone
 calendar, in English and in Thai.
 
-It also compares three screenshots — the phone month in light and dark, the
-laptop month — with references in `scripts/visual/<platform>/`, since fonts
+It also runs axe-core's accessibility rules on nine pages, and compares nine
+screenshots — the month on a phone (light, dark, Thai) and a laptop, the booking
+dialog, My leave, a booking's page, and admin People on both — with references in `scripts/visual/<platform>/`, since fonts
 differ between operating systems. They are of March 2030, with fixed bookings
 and the date-dependent parts blanked, so they do not change with the calendar.
 A failure writes the actual shot and a diff, with what moved in red. After a
@@ -190,7 +192,7 @@ Optional — the app is fully functional without it, and the channel is **off by
 4. Post any message in the group. The webhook captures the group id; `/admin/notifications` will show it.
 5. Set `"LINE_ENABLED": "1"` in `wrangler.local.jsonc` and redeploy. Until then `/admin/notifications` reports the channel as switched off, whatever the secrets say.
 6. Drop the "Not enabled yet" wording from the LINE tag and operation in `public/openapi.yaml`, then `npm run build:spec`. `/docs` says the channel is off until you do.
-6. Use **Preview** on `/admin/notifications`, then **Send now**.
+7. Use **Preview** on `/admin/notifications`, then **Send now**.
 
 LINE bills a group push **per member**, so a 20-person group is up to ~520 messages a month (about 22 weekday posts plus four Monday week-ahead posts, × 20). The job skips weekends, public holidays, and days with nobody on leave. See [docs/ISSUES.md](docs/ISSUES.md) #2.
 
@@ -249,7 +251,7 @@ Full reference at `/docs`.
 ## Letting a machine read the feeds
 
 A rota board or a bot cannot sign in: Access service tokens carry no email, and
-every row here is keyed by one. The two read-only feeds accept them anyway,
+every row here is keyed by one. Four read-only feeds accept them anyway,
 under two gates that are deliberately in different places:
 
 1. In Access, create a **service token** and add a policy on this application
