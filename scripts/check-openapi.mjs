@@ -58,6 +58,7 @@ const NOT_JSON = new Set([
 	'POST /admin/quotas/bulk',
 	'POST /admin/notify/preview',
 	'POST /admin/notify/send',
+	'POST /admin/notify/forget-group',
 	'POST /admin/year-end/remind',
 	'GET /admin/export.csv',
 	'POST /admin/holidays/preview',

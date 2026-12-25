@@ -3,7 +3,7 @@
 // extraction, and the digest text. No network: pushText is not exercised here.
 // Run: npm run test:line
 import { existsSync, readFileSync } from 'node:fs';
-import { buildDigest, buildWeekAhead, groupIdFromWebhook, timingSafeEqual, verifyLineSignature } from '../src/notify/line.ts';
+import { buildDigest, buildWeekAhead, groupIdFromWebhook, readWebhookBody, timingSafeEqual, verifyLineSignature } from '../src/notify/line.ts';
 
 let failures = 0;
 const check = (name, cond, detail) => {
@@ -74,6 +74,12 @@ eq(
 	groupIdFromWebhook({ events: [{ type: 'message', source: { type: 'room', roomId: 'R1' } }] }),
 	null,
 );
+eq(
+	'groupId: not from a group the bot was just removed from',
+	groupIdFromWebhook({ events: [{ type: 'leave', source: { type: 'group', groupId: 'Cleft' } }, { type: 'join', source: { type: 'group', groupId: 'Cjoin2' } }] }),
+	'Cjoin2',
+);
+eq('groupId: an empty event', groupIdFromWebhook({ events: [null] }), null);
 eq('groupId: empty events', groupIdFromWebhook({ events: [] }), null);
 eq('groupId: no events key', groupIdFromWebhook({}), null);
 eq('groupId: not an object', groupIdFromWebhook(null), null);
@@ -143,6 +149,22 @@ check('digest: range ending AM marks its last day', endsAm.includes('(morning)')
 // LINE rejects anything past ~5000 characters, so a big day must not blow the limit.
 const many = buildDigest('2026-08-17', Array.from({ length: 400 }, (_, i) => entry({ display_name: `Person ${i}` })));
 check('digest: clamped below the LINE limit', many.length <= 4900, `length ${many.length}`);
+
+// ---------------------------------------------------------------------------------------
+// readWebhookBody
+// ---------------------------------------------------------------------------------------
+{
+	const thai = new TextEncoder().encode('ลาพักร้อน');
+	const pieces = new ReadableStream({ start(c) { for (const b of thai) c.enqueue(Uint8Array.of(b)); c.close(); } });
+	eq('webhook body: put together again, letters split across chunks and all', await readWebhookBody(pieces), 'ลาพักร้อน');
+	eq('webhook body: none is empty', await readWebhookBody(null), '');
+
+	let pulled = 0;
+	let cancelled = false;
+	const endless = new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(64 * 1024)); }, cancel() { cancelled = true; } });
+	eq('webhook body: an endless one is given up on', await readWebhookBody(endless), null);
+	check('webhook body: soon after the limit, and told to stop', pulled <= 6 && cancelled, `${pulled} chunks, cancelled ${cancelled}`);
+}
 
 // ---------------------------------------------------------------------------------------
 // buildWeekAhead — the Monday post.

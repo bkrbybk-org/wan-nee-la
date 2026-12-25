@@ -324,7 +324,10 @@ for (const [name, vars, want] of [
 	w.away('ploy', WED);
 	w.sqlite.prepare('INSERT INTO app_config (key, value) VALUES (?, ?)').run(GROUP_ID_KEY, 'C-captured');
 	await runDigest(w.env, WED);
-	eq('line: a group captured by the webhook wins over the pinned one', JSON.parse(sent[0].body).to, 'C-captured');
+	eq('line: the pinned group wins over one captured by the webhook', JSON.parse(sent[0].body).to, 'C-pinned');
+	sent.length = 0;
+	await runDigest({ ...w.env, LINE_GROUP_ID: '' }, WED, { force: true });
+	eq('line: which is used when none is pinned', JSON.parse(sent[0].body).to, 'C-captured');
 }
 {
 	const w = world({ ...VAPID, ...LINE, LINE_ENABLED: undefined });

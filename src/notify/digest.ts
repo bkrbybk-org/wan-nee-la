@@ -47,9 +47,14 @@ export interface DigestOutcome {
 	channels: ChannelOutcome[];
 }
 
-/** The group to post to: captured by the webhook, or pinned in config. */
+/**
+ * The group to post to: pinned in config, or else captured by the webhook.
+ *
+ * The pin wins, because it is set by whoever deploys this. A captured id only
+ * says that LINE sent an event from some group the bot is in.
+ */
 export async function resolveGroupId(env: Env): Promise<string | null> {
-	return (await db.getConfig(env.DB, GROUP_ID_KEY)) ?? (env.LINE_GROUP_ID || null);
+	return env.LINE_GROUP_ID || (await db.getConfig(env.DB, GROUP_ID_KEY));
 }
 
 /**

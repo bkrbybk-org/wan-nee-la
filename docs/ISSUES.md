@@ -71,9 +71,10 @@ LINE's servers must reach it, so it has to sit outside the Access policy (Access
 Therefore the route defends itself:
 - Verify `X-Line-Signature` = base64(HMAC-SHA256(raw body, channel secret)) before parsing anything.
 - Constant-time compare.
-- Reject any unsigned request with 401 — never "log and continue".
+- Reject any unsigned request with 401 — never "log and continue" — and before reading its body.
+- Stop reading at 256 KiB, counted as it arrives (since 2026-12-25).
 - Read the raw body **once**, before `c.req.json()`; re-reading a consumed stream silently yields an empty body and the signature will pass over nothing.
-- The only state it may write is the group ID. Nothing else.
+- The only state it may write is the group ID. Nothing else, and only while there is none: a signature proves LINE sent the event, not which group is ours. Until 2026-12-25 every signed group event replaced it, so adding the bot to a second group moved the digest there. LINE was off throughout.
 
 ---
 

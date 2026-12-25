@@ -847,7 +847,7 @@
 					"LINE"
 				],
 				"summary": "Not enabled yet: capture the group id LINE will not show you",
-				"description": "The one publicly reachable route in the app: LINE's servers must reach\nit and cannot carry an Access token, so it needs a Bypass rule on this\npath in the Access policy.\n\nIt therefore defends itself. The raw body is read exactly once and its\nHMAC checked before anything is parsed — `json()` consumes the stream,\nand a later re-read would verify the signature over an empty body. An\nunsigned request is refused outright rather than logged and allowed.\n\nThe only state it may write is the group id, which is not visible in\nthe LINE app and arrives here as `source.groupId` on a `join` or\n`message` event. Capture it once and this route has done its job.\n",
+				"description": "The one publicly reachable route in the app: LINE's servers must reach\nit and cannot carry an Access token, so it needs a Bypass rule on this\npath in the Access policy.\n\nIt therefore defends itself. A request without a signature is refused\nunread. The raw body is read exactly once, up to 256 KiB, and its HMAC checked before anything is parsed — `json()` consumes the stream,\nand a later re-read would verify the signature over an empty body. An\nunsigned request is refused outright rather than logged and allowed.\n\nThe only state it may write is the group id, which is not visible in\nthe LINE app and arrives here as `source.groupId` on a `join` or\n`message` event. It is captured once: later groups do not replace it,\nand a group pinned in `LINE_GROUP_ID` is never replaced. An admin\nchanges groups on `/admin/notifications`.\n",
 				"security": [
 					{
 						"lineSignature": []
@@ -933,6 +933,19 @@
 									"type": "string",
 									"examples": [
 										"Bad signature."
+									]
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Body over 256 KiB.",
+						"content": {
+							"text/plain": {
+								"schema": {
+									"type": "string",
+									"examples": [
+										"Too large."
 									]
 								}
 							}

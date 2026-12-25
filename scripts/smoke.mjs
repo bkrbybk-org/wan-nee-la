@@ -654,6 +654,22 @@ async function main() {
 	const cfg = d1Rows("SELECT value FROM app_config WHERE key = 'line_group_id'");
 	eq('webhook: group id captured', cfg[0]?.value, 'Csmoke123');
 
+	// The signature says LINE sent it, not that it is our group.
+	const groupNow = () => d1Rows("SELECT value FROM app_config WHERE key = 'line_group_id'")[0]?.value;
+	const outsider = JSON.stringify({ events: [{ type: 'join', source: { type: 'group', groupId: 'Coutsider' } }] });
+	eq('webhook: a second group is acknowledged', (await hook(outsider, sign(outsider))).status, 200);
+	eq('webhook: and does not replace the first', groupNow(), 'Csmoke123');
+	check('line group: the admin page offers to forget it', (await (await fetch(`${BASE}/admin/notifications`)).text()).includes('action="/admin/notify/forget-group"'), 'no button');
+	eq('line group: forgetting it', flashOf(await post('/admin/notify/forget-group', {}))?.kind, 'ok');
+	eq('line group: leaves none', groupNow(), undefined);
+	check('line group: and nothing more to forget', !(await (await fetch(`${BASE}/admin/notifications`)).text()).includes('/admin/notify/forget-group'), 'button still there');
+	await hook(outsider, sign(outsider));
+	eq('line group: so the next group heard from is taken', groupNow(), 'Coutsider');
+
+	const padded = (n) => JSON.stringify({ events: [], pad: 'x'.repeat(n - JSON.stringify({ events: [], pad: '' }).length) });
+	eq('webhook: a large body within the limit is read', (await hook(padded(256 * 1024), sign(padded(256 * 1024)))).status, 200);
+	eq('webhook: one byte over is refused, even signed', (await hook(padded(256 * 1024 + 1), sign(padded(256 * 1024 + 1)))).status, 413);
+
 	// --- digest decisions (never reaches LINE: no channel token is set) -----
 	res = await post('/admin/notify/preview', { date: MON });
 	check('digest preview: would post', /Would post about/.test(flashOf(res)?.message ?? ''), flashOf(res)?.message);
@@ -1288,6 +1304,7 @@ async function main() {
 		'unhelpful refusal',
 	);
 	eq('second user may still read holidays', (await fetch(`${BASE}/api/v1/holidays`)).status, 200);
+	eq('second user cannot forget the LINE group', (await post('/admin/notify/forget-group', {})).status, 403);
 	eq('second user cannot add a leave type', (await post('/admin/type', { code: 'sneaky', label_th: 'x', label_en: 'x', color: '#000000', default_days: '1' })).status, 403);
 	eq('second user cannot retire one', (await post('/admin/type', { id: '1', label_th: 'x', label_en: 'x', color: '#000000', default_days: '1' })).status, 403);
 	eq('second user cannot delete one', (await post('/admin/type/delete', { id: '5' })).status, 403);

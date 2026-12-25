@@ -8,7 +8,7 @@ import { parseLeaveTypeForm } from '../domain/leaveTypes.ts';
 import { toLang } from '../i18n/strings.ts';
 import * as db from '../repo/db.ts';
 import { AdminActivityPage, AdminExportPage, AdminHolidaysPage, AdminNotificationsPage, AdminOverviewPage, AdminPeoplePage, AdminPersonPage, AdminTypesPage, OTHERS_SHOWN, AdminYearEndPage, HolidayPreviewPage } from '../views/admin/index.ts';
-import { lineConfigured, lineEnabled, pushConfigured, resolveGroupId, runDigest, runWeekAhead } from '../notify/digest.ts';
+import { GROUP_ID_KEY, lineConfigured, lineEnabled, pushConfigured, resolveGroupId, runDigest, runWeekAhead } from '../notify/digest.ts';
 import { runYearEnd, yearEndKey, yearEndReport } from '../notify/yearend.ts';
 import { type Ctx, userOf, say, sayMessage, leaveTypesOf, holidayReminder, clampInt, yearNavBounds, errorPage, page, validDateOr, isEmail, type AppEnv } from '../server/common.tsx';
 import { flashOf, redirectWithFlash } from '../server/flash.ts';
@@ -279,7 +279,7 @@ app.get('/admin/notifications', async (c) => {
 					}
 					: null
 			}
-			line={{ enabled, configured: lineSet, groupId, ready: enabled && lineSet && Boolean(groupId) }}
+			line={{ enabled, configured: lineSet, groupId, pinned: Boolean(c.env.LINE_GROUP_ID), ready: enabled && lineSet && Boolean(groupId) }}
 			log={log}
 		/>,
 	);
@@ -371,6 +371,15 @@ app.post('/admin/type/delete', async (c) => {
 	return deleted
 		? redirectWithFlash('/admin/types', 'ok', say(c, 'flash.typeDeleted', { label }))
 		: redirectWithFlash('/admin/types', 'err', say(c, 'flash.typeInUse', { label }));
+});
+
+/**
+ * Forget the LINE group, so the next one the bot hears from becomes the group.
+ * The webhook never replaces a group it already has, so this is how it moves.
+ */
+app.post('/admin/notify/forget-group', async (c) => {
+	await db.deleteConfig(c.env.DB, GROUP_ID_KEY);
+	return redirectWithFlash('/admin/notifications', 'ok', say(c, 'flash.groupForgotten'));
 });
 
 /**

@@ -89,7 +89,7 @@ builds from it.
 CI runs it.
 
 `npm run test:smoke` additionally boots a worker against a scratch database and
-exercises the HTTP layer over all 43 routes — CSRF, ownership checks, note
+exercises the HTTP layer over all 44 routes — CSRF, ownership checks, note
 visibility across two identities, booking rules, the audit trail, security
 headers, the digest's decisions and the LINE webhook signature. It needs no
 secrets and makes no outbound calls. Every `check(` and `eq(` written in the
@@ -185,7 +185,7 @@ Then, in order:
 
 Optional — the app is fully functional without it, and the channel is **off by default** behind `LINE_ENABLED`: an absent variable never starts it sending. LINE Notify was shut down on 2025-03-31, so this uses the Messaging API.
 
-1. Create a LINE Official Account with a Messaging API channel, invite the bot to the group, and in the OA Manager disable Auto-reply and enable Webhook.
+1. Create a LINE Official Account with a Messaging API channel, turn on **Allow bot to join group chats** (LINE Developers Console, Messaging API tab; off by default), invite the bot to the group, and in the OA Manager disable Auto-reply and enable Webhook.
 2. Set the webhook URL to `https://<your-host>/line/webhook`, and add an Access **Bypass** rule for that path — otherwise LINE's requests are sent to the login page and the group id is never captured.
 3. Set the two secrets. They never go in a config file:
    ```bash
@@ -194,7 +194,7 @@ Optional — the app is fully functional without it, and the channel is **off by
    ```bash
    wrangler secret put LINE_CHANNEL_SECRET
    ```
-4. Post any message in the group. The webhook captures the group id; `/admin/notifications` will show it.
+4. Post any message in the group. The webhook captures the group id, once; check it on `/admin/notifications`. The first group the bot hears from is the one taken, so do this before anyone else can add the bot, or pin the id in `LINE_GROUP_ID`, which always wins. To move to another group later, use **Forget this group** there.
 5. Set `"LINE_ENABLED": "1"` in `wrangler.local.jsonc` and redeploy. Until then `/admin/notifications` reports the channel as switched off, whatever the secrets say.
 6. Drop the "Not enabled yet" wording from the LINE tag and operation in `public/openapi.yaml`, then `npm run build:spec`. `/docs` says the channel is off until you do.
 7. Use **Preview** on `/admin/notifications`, then **Send now**.

@@ -9,7 +9,7 @@ export interface NotificationsProps {
 	version?: string;
 	today: string;
 	push: { people: number; active: number; browsers: number } | null;
-	line: { enabled: boolean; configured: boolean; groupId: string | null; ready: boolean };
+	line: { enabled: boolean; configured: boolean; groupId: string | null; pinned: boolean; ready: boolean };
 	log: NotificationRun[];
 	error?: string;
 	notice?: string;
@@ -56,6 +56,13 @@ function NotificationsBody({ today, push, line, log }: NotificationsProps) {
 							<dt>{t('admin.group')}</dt>
 							<dd class={line.groupId ? 'mono' : ''}>{line.groupId ?? t('admin.groupMissing')}</dd>
 						</dl>
+						{/* A group pinned in the config is not this page's to change. */}
+						{line.groupId && !line.pinned ? (
+							<form method="post" action="/admin/notify/forget-group">
+								<p class="muted">{t('admin.groupForgetHelp')}</p>
+								<button type="submit" class="btn text danger">{t('admin.groupForget')}</button>
+							</form>
+						) : null}
 					</div>
 				</div>
 				{/* The commands live behind a disclosure: the page speaks plainly, and

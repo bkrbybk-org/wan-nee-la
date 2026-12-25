@@ -165,7 +165,8 @@ Self-serve model (owner's decision): a POST creates a `confirmed` row directly. 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | Above the app's auth, still behind Access. Version, deploy time, D1 ping, Bangkok date, `accessConfigured`, `devAuthBypass`. 503 when D1 is unreachable. |
-| POST | `/line/webhook` | Above auth. Verifies `X-Line-Signature` (HMAC-SHA256 of the raw body); only writes the group id. |
+| POST | `/line/webhook` | Above auth. Verifies `X-Line-Signature` (HMAC-SHA256 of the raw body, 256 KiB at most); only writes the group id, and only when there is none. |
+| POST | `/admin/notify/forget-group` | Forget the captured group, the only way to move to another. |
 | GET | `/` | Calendar. A month grid at every width — bars with names on a laptop, dots on a phone — and a day panel: the chosen day's card, then the Upcoming list. Month/year jump. |
 | GET | `/book?date=` | Booking page, prefilled. The no-JS destination for a day cell. |
 | GET | `/docs` | API reference, Swagger UI over `/openapi.json` — the committed JSON copy of `public/openapi.yaml`, because the zone refuses `*.yaml` at the edge. "Try it out" targets the page's own origin. A Worker route rather than an asset, so it carries the CSP. |
@@ -229,7 +230,7 @@ The browser notification's **title** is the message on its own: `วันนี
 | `SERVICE_TOKENS` | var | Access service tokens allowed to read the four feeds, comma-separated by name. Empty = no machine callers |
 | `LINE_CHANNEL_ACCESS_TOKEN` | secret | `wrangler secret put` |
 | `LINE_CHANNEL_SECRET` | secret | webhook signature verification |
-| `LINE_GROUP_ID` | var or app_config | normally captured by the webhook |
+| `LINE_GROUP_ID` | var or app_config | normally captured by the webhook, once; the var wins when set |
 | `LINE_ENABLED` | var | `"1"` turns the LINE channel on; anything else, including absent, leaves it off |
 | `VAPID_PUBLIC_KEY` | var | not a secret — every subscribing browser is given it; empty keeps push off |
 | `VAPID_PRIVATE_KEY` | secret | `wrangler secret put`; push stays off without it |

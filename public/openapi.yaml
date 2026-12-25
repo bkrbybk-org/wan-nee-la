@@ -615,14 +615,16 @@ paths:
         it and cannot carry an Access token, so it needs a Bypass rule on this
         path in the Access policy.
 
-        It therefore defends itself. The raw body is read exactly once and its
-        HMAC checked before anything is parsed — `json()` consumes the stream,
+        It therefore defends itself. A request without a signature is refused
+        unread. The raw body is read exactly once, up to 256 KiB, and its HMAC checked before anything is parsed — `json()` consumes the stream,
         and a later re-read would verify the signature over an empty body. An
         unsigned request is refused outright rather than logged and allowed.
 
         The only state it may write is the group id, which is not visible in
         the LINE app and arrives here as `source.groupId` on a `join` or
-        `message` event. Capture it once and this route has done its job.
+        `message` event. It is captured once: later groups do not replace it,
+        and a group pinned in `LINE_GROUP_ID` is never replaced. An admin
+        changes groups on `/admin/notifications`.
       security:
         - lineSignature: []
       requestBody:
@@ -662,6 +664,10 @@ paths:
           description: Missing or wrong `X-Line-Signature`.
           content:
             text/plain: { schema: { type: string, examples: [Bad signature.] } }
+        '413':
+          description: Body over 256 KiB.
+          content:
+            text/plain: { schema: { type: string, examples: [Too large.] } }
         '503':
           description: No LINE channel secret configured on this deployment.
           content:

@@ -841,7 +841,7 @@ export async function personKeySalt(db: D1Database): Promise<string> {
 	const existing = await getConfig(db, 'person_key_salt');
 	if (existing) return existing;
 	const fresh = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
-	await db.prepare('INSERT OR IGNORE INTO app_config (key, value) VALUES (?, ?)').bind('person_key_salt', fresh).run();
+	await setConfigOnce(db, 'person_key_salt', fresh);
 	return (await getConfig(db, 'person_key_salt')) ?? fresh;
 }
 
@@ -850,14 +850,13 @@ export async function getConfig(db: D1Database, key: string): Promise<string | n
 	return row?.value ?? null;
 }
 
-export async function setConfig(db: D1Database, key: string, value: string): Promise<void> {
-	await db
-		.prepare(
-			`INSERT INTO app_config (key, value) VALUES (?, ?)
-			 ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-		)
-		.bind(key, value)
-		.run();
+/** Store a value unless there already is one: the first writer wins, however many arrive at once. */
+export async function setConfigOnce(db: D1Database, key: string, value: string): Promise<void> {
+	await db.prepare('INSERT OR IGNORE INTO app_config (key, value) VALUES (?, ?)').bind(key, value).run();
+}
+
+export async function deleteConfig(db: D1Database, key: string): Promise<void> {
+	await db.prepare('DELETE FROM app_config WHERE key = ?').bind(key).run();
 }
 
 // ---------------------------------------------------------------------------

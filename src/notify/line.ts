@@ -9,7 +9,7 @@
  *     group. The bot can only post to groups it belongs to.
  *  2. The group id is not visible anywhere in the LINE app. It arrives in a
  *     webhook event as `source.groupId`, which is why `/line/webhook` exists —
- *     capture it once, store it, done.
+ *     capture it once, store it, done. Later groups do not replace it.
  *  3. Push is metered, and LINE bills a group push as one message *per member*.
  *     A 20-person group posted to daily is 600 messages a month, which will
  *     exceed a free allowance. The scheduled handler therefore skips days with
@@ -58,12 +58,43 @@ export async function verifyLineSignature(rawBody: string, signature: string, ch
 	return timingSafeEqual(expected, signature);
 }
 
-/** The group id carried by a webhook event, if this event came from a group. */
+/** Far more than LINE sends in one delivery, and little enough to hold in memory. */
+export const WEBHOOK_BODY_LIMIT = 256 * 1024;
+
+/**
+ * The webhook's raw body, or null once it passes the limit.
+ *
+ * Counted while it arrives, not from Content-Length: the caller is not known
+ * to be LINE until the body has been read, so nothing it says is to be trusted.
+ */
+export async function readWebhookBody(body: ReadableStream<Uint8Array> | null): Promise<string | null> {
+	if (!body) return '';
+	const reader = body.getReader();
+	const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+	let text = '';
+	let size = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) return text + decoder.decode();
+		size += value.byteLength;
+		if (size > WEBHOOK_BODY_LIMIT) {
+			await reader.cancel();
+			return null;
+		}
+		text += decoder.decode(value, { stream: true });
+	}
+}
+
+/**
+ * The group id carried by a webhook event, if this event came from a group the
+ * bot is in — `leave` is sent as it is removed from one.
+ */
 export function groupIdFromWebhook(body: unknown): string | null {
 	const events = (body as { events?: unknown })?.events;
 	if (!Array.isArray(events)) return null;
 	for (const event of events) {
-		const source = (event as { source?: { type?: string; groupId?: string } })?.source;
+		const { type, source } = (event ?? {}) as { type?: string; source?: { type?: string; groupId?: string } };
+		if (type === 'leave') continue;
 		if (source?.type === 'group' && typeof source.groupId === 'string' && source.groupId) {
 			return source.groupId;
 		}

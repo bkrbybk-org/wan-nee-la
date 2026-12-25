@@ -4,7 +4,7 @@ import { authenticate, isOwnOrigin, isService } from './auth/access.ts';
 import { bangkokToday } from './domain/dates.ts';
 import * as db from './repo/db.ts';
 import { ErrorPage, THEME_SCRIPT } from './views/layout.tsx';
-import { groupIdFromWebhook, verifyLineSignature } from './notify/line.ts';
+import { groupIdFromWebhook, readWebhookBody, verifyLineSignature } from './notify/line.ts';
 import { GROUP_ID_KEY, runDigest, runWeekAhead } from './notify/digest.ts';
 import { runYearEnd } from './notify/yearend.ts';
 import type { Env } from './types.ts';
@@ -137,19 +137,26 @@ app.get('/health', async (c) => {
  * this path in the Access policy.
  *
  * That makes it the one publicly reachable route in the app, so it defends
- * itself: the raw body is read once and its HMAC checked before anything is
- * parsed, an unsigned request is refused outright rather than logged and
- * allowed, and the only state it may write is the group id.
+ * itself: an unsigned request is refused before its body is read, the raw body
+ * is read once, up to a limit, and its HMAC checked before anything is parsed,
+ * and the only state it may write is the group id.
+ *
+ * The group id is written once. A signature proves that LINE sent the event,
+ * not that it came from our group: anyone who can add the bot to a group of
+ * their own could otherwise move the digest there. Changing groups takes an
+ * admin, on /admin/notifications.
  */
 app.post('/line/webhook', async (c) => {
 	const secret = c.env.LINE_CHANNEL_SECRET;
 	if (!secret) return c.text('LINE is not configured.', 503);
 
-	const signature = c.req.header('X-Line-Signature') ?? '';
+	const signature = c.req.header('X-Line-Signature');
+	if (!signature) return c.text('Bad signature.', 401);
 	// Read the raw bytes exactly once, before any parsing. `c.req.json()`
 	// consumes the stream; a later re-read yields an empty body and the
 	// signature would then be verified over nothing.
-	const raw = await c.req.text();
+	const raw = await readWebhookBody(c.req.raw.body);
+	if (raw === null) return c.text('Too large.', 413);
 
 	if (!(await verifyLineSignature(raw, signature, secret))) {
 		return c.text('Bad signature.', 401);
@@ -163,7 +170,7 @@ app.post('/line/webhook', async (c) => {
 	}
 
 	const groupId = groupIdFromWebhook(body);
-	if (groupId) await db.setConfig(c.env.DB, GROUP_ID_KEY, groupId);
+	if (groupId && !c.env.LINE_GROUP_ID) await db.setConfigOnce(c.env.DB, GROUP_ID_KEY, groupId);
 
 	// LINE retries on any non-2xx, so acknowledge even when the event carried
 	// nothing we wanted.
