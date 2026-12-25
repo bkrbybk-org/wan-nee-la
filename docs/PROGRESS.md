@@ -8,7 +8,7 @@ Updated: 2026-12-24
 
 ## Status
 
-Deployed and serving. Version `d904999c-7bae-438a-801d-502c8545c515`, deployed 2026-12-24 with `npm run ship`, D1 `<database-id>` in APAC, behind Cloudflare Access on `<hostname>`. Production checks passed: the new version serves all traffic, `/health` and `/` both 302 to Access, production D1 answers, all twelve migrations are applied, and `shield:probe` stops all 17 violating requests at the edge (run again 2026-12-24, with no var drift).
+Deployed and serving. Version `c08b5773-8756-4b77-ac03-584e788c0c00`, deployed 2026-12-25 with `npm run ship`, D1 `<database-id>` in APAC, behind Cloudflare Access on `<hostname>`. Production checks passed: the new version serves all traffic, `/health` and `/` both 302 to Access, production D1 answers, all twelve migrations are applied, and `shield:probe` stops all 17 violating requests at the edge (run again 2026-12-25, with no var drift).
 
 **In real use.** Twelve active users, 37 confirmed bookings, 32 holidays (21 of them 2027's), four leave types, 68 rows in the audit trail (read 2026-12-24). That changes what matters here: the shared surfaces now have a real audience, so note visibility, the audit trail and the privacy rules on `/u/:email` are load-bearing rather than theoretical.
 
