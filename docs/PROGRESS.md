@@ -154,7 +154,7 @@ Two consequences worth remembering:
 
 ## Verification
 
-**1,228 automated assertions**, all green. CI runs them, and lint, on every pull request, every push to `main` and once a day; `npm run ship` deploys only a commit it has passed.
+**1,243 automated assertions**, all green. CI runs them, and lint, on every pull request, every push to `main` and once a day; `npm run ship` deploys only a commit it has passed.
 
 | Suite | Assertions | Covers |
 | --- | --- | --- |
@@ -167,7 +167,7 @@ Two consequences worth remembering:
 | `test-auth.mjs` | 66 | The development bypass, for a loopback caller only; Access tokens with real RSA keys; the cross-origin guard's host and scheme |
 | `test-repo.mjs` | 17 | Writes that must hold when two people act at once: the first and the last admin, the audit trail against a change that came too late, recounting after a holiday |
 | `test-digest.mjs` | 84 | Sending the daily and week-ahead posts, from the database to the encrypted request, and what fits in one |
-| `test-ship.mjs` | 29 | What `ship` refuses to deploy: a commit CI has not passed, packages other than the ones it tested, a config that opens a way round Access |
+| `test-ship.mjs` | 44 | What `ship` refuses to deploy: a commit CI has not passed, packages other than the ones it tested, a config that opens a way round Access |
 | `test-migrate.mjs` | 29 | Migration tracking: the generated SQL on SQLite, then `migrate.mjs` itself through wrangler — applied twice, a legacy database refused and then baselined |
 | `test-i18n.mjs` | 27 | Lookup, placeholders, plurals, and the catalogue's own health |
 | `smoke.mjs` | 578 | The HTTP layer — see below |

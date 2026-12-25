@@ -15,6 +15,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { findProgram } from './tools.mjs';
 
 /** The CI jobs that must be green, by the names GitHub shows. The same three protect `main`. */
@@ -48,28 +49,49 @@ export function installDrift(lock, installed) {
 	});
 }
 
-/** The check runs on a commit, or `{ problem }` saying why they could not be read. */
-async function checkRuns(slug, sha) {
-	const path = `repos/${slug}/commits/${sha}/check-runs?per_page=100`;
-	const gh = findProgram(['gh']);
-	const asked = gh && spawnSync(gh, ['api', path], { encoding: 'utf8', timeout: 30_000 });
-	if (asked?.status === 0) return { runs: JSON.parse(asked.stdout).check_runs };
+/** Run a program found in PATH; a missing one answers as a failed one. */
+function runProgram(name, args) {
+	const program = findProgram([name]);
+	if (!program) return { status: 127, stdout: '', stderr: `${name} is not installed` };
+	return spawnSync(program, args, { encoding: 'utf8', timeout: 60_000 });
+}
 
-	const res = await fetch(`https://api.github.com/${path}`, {
+/** The check runs on a commit, or `{ problem }` saying why they could not be read. */
+async function checkRuns(slug, sha, run, ask) {
+	const path = `repos/${slug}/commits/${sha}/check-runs?per_page=100`;
+	const unknown = { problem: `GitHub does not have ${sha.slice(0, 8)}: push it first` };
+
+	const gh = run('gh', ['api', path]);
+	if (gh.status === 0) return { runs: JSON.parse(gh.stdout).check_runs };
+	if (/HTTP (404|422)/.test(gh.stderr)) return unknown;
+
+	const res = await ask(`https://api.github.com/${path}`, {
 		headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'ship' },
 		signal: AbortSignal.timeout(20_000),
 	}).catch(() => null);
 	if (res?.ok) return { runs: (await res.json()).check_runs };
-	if (res?.status === 422 || res?.status === 404) return { problem: `GitHub does not have ${sha.slice(0, 8)}: push it first` };
+	if (res?.status === 422 || res?.status === 404) return unknown;
 	if (res?.status === 403 || res?.status === 429) return { problem: 'GitHub refused an unsigned request, most likely one too many this hour: sign in with `gh auth login`' };
 	return { problem: `GitHub did not answer (${res?.status ?? 'no connection'})` };
 }
 
-/** Everything that stands between this checkout and a deploy; empty when nothing does. */
-export async function ciProblems() {
-	const program = findProgram(['git']);
-	if (!program) return ['git is not installed'];
-	const git = (...args) => spawnSync(program, args, { encoding: 'utf8' });
+/** Whether the installed packages are the lockfile's, as at most one sentence. */
+function installProblems(dir) {
+	const installed = join(dir, 'node_modules', '.package-lock.json');
+	if (!existsSync(installed)) return ['node_modules is missing: run `npm ci`'];
+	const read = (f) => JSON.parse(readFileSync(f, 'utf8'));
+	const drift = installDrift(read(join(dir, 'package-lock.json')), read(installed));
+	if (drift.length === 0) return [];
+	const more = drift.length > 3 ? `; and ${drift.length - 3} more` : '';
+	return [`the installed packages are not the ones CI tested, run \`npm ci\`: ${drift.slice(0, 3).join('; ')}${more}`];
+}
+
+/**
+ * Everything that stands between this checkout and a deploy; empty when nothing
+ * does. The arguments are for the tests, which stand in for git and GitHub.
+ */
+export async function ciProblems({ run = runProgram, ask = fetch, dir = '.' } = {}) {
+	const git = (...args) => run('git', args);
 
 	const status = git('status', '--porcelain');
 	if (status.status !== 0) return ['this is not a git checkout'];
@@ -79,18 +101,6 @@ export async function ciProblems() {
 
 	const slug = repoSlug(git('remote', 'get-url', 'origin').stdout);
 	if (!slug) return ['origin is not a GitHub repository'];
-	const sha = git('rev-parse', 'HEAD').stdout.trim();
-	const { runs, problem } = await checkRuns(slug, sha);
-	if (problem) return [problem];
-	const problems = checkProblems(runs);
-
-	const installed = 'node_modules/.package-lock.json';
-	const drift = existsSync(installed)
-		? installDrift(JSON.parse(readFileSync('package-lock.json', 'utf8')), JSON.parse(readFileSync(installed, 'utf8')))
-		: ['node_modules is missing'];
-	if (drift.length) {
-		const more = drift.length > 3 ? `; and ${drift.length - 3} more` : '';
-		problems.push(`the installed packages are not the ones CI tested, run \`npm ci\`: ${drift.slice(0, 3).join('; ')}${more}`);
-	}
-	return problems;
+	const { runs, problem } = await checkRuns(slug, git('rev-parse', 'HEAD').stdout.trim(), run, ask);
+	return problem ? [problem] : [...checkProblems(runs), ...installProblems(dir)];
 }
