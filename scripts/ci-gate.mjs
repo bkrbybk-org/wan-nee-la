@@ -8,8 +8,9 @@
  * installed here, which the deploy bundles, are the ones in the lockfile CI
  * installed from.
  *
- * GitHub is asked without credentials: the repository is public, so it does not
- * matter who is signed in, or whether anyone is.
+ * GitHub is asked through `gh` when it is there and signed in, as anyone: the
+ * repository is public. Without it the question goes unsigned, which GitHub
+ * allows 60 times an hour for a whole office's address, so it may be refused.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -47,6 +48,23 @@ export function installDrift(lock, installed) {
 	});
 }
 
+/** The check runs on a commit, or `{ problem }` saying why they could not be read. */
+async function checkRuns(slug, sha) {
+	const path = `repos/${slug}/commits/${sha}/check-runs?per_page=100`;
+	const gh = findProgram(['gh']);
+	const asked = gh && spawnSync(gh, ['api', path], { encoding: 'utf8', timeout: 30_000 });
+	if (asked?.status === 0) return { runs: JSON.parse(asked.stdout).check_runs };
+
+	const res = await fetch(`https://api.github.com/${path}`, {
+		headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'ship' },
+		signal: AbortSignal.timeout(20_000),
+	}).catch(() => null);
+	if (res?.ok) return { runs: (await res.json()).check_runs };
+	if (res?.status === 422 || res?.status === 404) return { problem: `GitHub does not have ${sha.slice(0, 8)}: push it first` };
+	if (res?.status === 403 || res?.status === 429) return { problem: 'GitHub refused an unsigned request, most likely one too many this hour: sign in with `gh auth login`' };
+	return { problem: `GitHub did not answer (${res?.status ?? 'no connection'})` };
+}
+
 /** Everything that stands between this checkout and a deploy; empty when nothing does. */
 export async function ciProblems() {
 	const program = findProgram(['git']);
@@ -62,13 +80,9 @@ export async function ciProblems() {
 	const slug = repoSlug(git('remote', 'get-url', 'origin').stdout);
 	if (!slug) return ['origin is not a GitHub repository'];
 	const sha = git('rev-parse', 'HEAD').stdout.trim();
-	const res = await fetch(`https://api.github.com/repos/${slug}/commits/${sha}/check-runs?per_page=100`, {
-		headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'ship' },
-		signal: AbortSignal.timeout(20_000),
-	}).catch(() => null);
-	if (res?.status === 422 || res?.status === 404) return [`GitHub does not have ${sha.slice(0, 8)}: push it first`];
-	if (!res?.ok) return [`GitHub did not answer (${res?.status ?? 'no connection'})`];
-	const problems = checkProblems((await res.json()).check_runs);
+	const { runs, problem } = await checkRuns(slug, sha);
+	if (problem) return [problem];
+	const problems = checkProblems(runs);
 
 	const installed = 'node_modules/.package-lock.json';
 	const drift = existsSync(installed)
