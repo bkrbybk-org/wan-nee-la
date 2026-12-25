@@ -71,6 +71,7 @@ async function getKey(teamDomain: string, kid: string): Promise<CryptoKey | null
 	return keys.get(kid) ?? null;
 }
 
+/** Throws on anything that is not base64url; a token's parts are whatever the caller sent. */
 function b64urlToBytes(s: string): Uint8Array {
 	const b64 = s.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(s.length / 4) * 4, '=');
 	const bin = atob(b64);
@@ -137,7 +138,12 @@ export async function verifyAccessJwt(
 	if (!key) return null;
 
 	const signed = new TextEncoder().encode(`${rawHeader}.${rawPayload}`);
-	const sig = b64urlToBytes(rawSig);
+	let sig: Uint8Array;
+	try {
+		sig = b64urlToBytes(rawSig);
+	} catch {
+		return null; // not base64url, so nobody's signature: refused, not a server error
+	}
 	const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, sig as BufferSource, signed as BufferSource);
 	if (!valid) return null;
 

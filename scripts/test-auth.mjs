@@ -86,6 +86,7 @@ const refused = {
 	'signed by a stranger under our key id': await token({ signer: stranger }),
 	'a payload changed after signing': `${goodHeader}.${b64(claims({ email: 'admin@example.com' }))}.${goodSig}`,
 	'no signature': `${goodHeader}.${goodPayload}.`,
+	'a signature that is not base64': `${goodHeader}.${goodPayload}.***`,
 	'alg none': `${b64({ alg: 'none', kid: 'k1' })}.${goodPayload}.`,
 	'another alg, though properly signed': await token({ header: { alg: 'HS256' } }),
 	'no key id': await token({ header: { kid: undefined } }),
