@@ -147,7 +147,8 @@ const channel = (outcome, name) => outcome.channels.find((c) => c.channel === na
 	const laptop = w.subscribe('pim');
 	const out = await runDigest(w.env, WED);
 	eq('push: the run is a send', [out.status, out.people, channel(out, 'push').recipients], ['sent', 2, 2]);
-	eq('push: one request per browser', sent.map((r) => r.url).sort(), [phone.endpoint, laptop.endpoint].sort());
+	eq('push: one request per browser', [phone, laptop].map((b) => sent.filter((r) => r.url === b.endpoint).length), [1, 1]);
+	eq('push: and no others', sent.length, 2);
 	const got = phone.open(sent.find((r) => r.url === phone.endpoint).body);
 	eq('push: the phone reads who is away in the title', got.title, 'วันนี้ Ploy, Mai ลา');
 	check('push: and each one in the body', /• Ploy — Annual/.test(got.body) && /• Mai — Sick.* \(morning\)/.test(got.body), got.body);
