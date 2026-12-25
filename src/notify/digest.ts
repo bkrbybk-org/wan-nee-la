@@ -9,7 +9,7 @@ import { cleanDisplayName } from '../domain/people.ts';
 import * as db from '../repo/db.ts';
 import type { NotifyChannel, NotifyKind } from '../repo/db.ts';
 import type { Env, LeaveEntry } from '../types.ts';
-import { buildDigest, buildWeekAhead, countAway, pushText, weekAway } from './line.ts';
+import { buildDigest, buildWeekAhead, countAway, lineRetryKey, pushText, weekAway } from './line.ts';
 import { fitPayload, sendPush, type VapidKeys } from './push.ts';
 
 export const GROUP_ID_KEY = 'line_group_id';
@@ -178,8 +178,11 @@ async function runLine(
 	}
 
 	// The retry key carries the kind too: LINE would otherwise treat Monday's
-	// week-ahead post as a duplicate of Monday's daily digest and drop it.
-	const res = await pushText(env.LINE_CHANNEL_ACCESS_TOKEN, groupId, text, `wnl-${kind}-${date}`);
+	// week-ahead post as a duplicate of Monday's daily digest and drop it. A
+	// forced send gets a new key: LINE remembers one for 24 hours and would
+	// refuse the very post the admin asked to have again.
+	const retryKey = force ? crypto.randomUUID() : await lineRetryKey(kind, date, groupId);
+	const res = await pushText(env.LINE_CHANNEL_ACCESS_TOKEN, groupId, text, retryKey);
 	if (!res.ok) {
 		await db.finishNotification(env.DB, date, kind, 'line', 'failed', res.error);
 		return { channel: 'line', status: 'failed', error: res.error };

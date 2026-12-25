@@ -8,7 +8,7 @@ Updated: 2026-12-25
 
 ## Status
 
-Deployed and serving. Version `0cbd67cb-edd3-4712-bd19-6f48c547a45c`, deployed 2026-12-25 with `npm run ship`, D1 `<database-id>` in APAC, behind Cloudflare Access on `<hostname>`. Production checks passed: the new version serves all traffic, `/health` and `/` both 302 to Access, production D1 answers, all twelve migrations are applied, and `shield:probe` stops all 17 violating requests at the edge (run again 2026-12-25, with no var drift).
+Deployed and serving. Version `65b45fb3-7cb6-4340-a70b-abaa20467922`, deployed 2026-12-25 with `npm run ship`, D1 `<database-id>` in APAC, behind Cloudflare Access on `<hostname>`. Production checks passed: the new version serves all traffic, `/health` and `/` both 302 to Access, production D1 answers, all twelve migrations are applied, and `shield:probe` stops all 17 violating requests at the edge (run again 2026-12-25, with no var drift).
 
 **In real use.** Twelve active users, 37 confirmed bookings, 32 holidays (21 of them 2027's), four leave types, 68 rows in the audit trail (read 2026-12-24). That changes what matters here: the shared surfaces now have a real audience, so note visibility, the audit trail and the privacy rules on `/u/:email` are load-bearing rather than theoretical.
 
@@ -165,7 +165,7 @@ Two consequences worth remembering:
 | `test-holidays.mjs` | 45 | Parsing a pasted holiday list, and its bounds; what an import would change; the reminder to enter next year's |
 | `test-report.mjs` | 30 | Leave counted over a span — cut to it, halves where they fall — per person and per month; the CSV writer and its formula guard; unused leave for the year end |
 | `test-auth.mjs` | 66 | The development bypass, for a loopback caller only; Access tokens with real RSA keys; the cross-origin guard's host and scheme |
-| `test-digest.mjs` | 78 | Sending the daily and week-ahead posts, from the database to the encrypted request, and what fits in one |
+| `test-digest.mjs` | 81 | Sending the daily and week-ahead posts, from the database to the encrypted request, and what fits in one |
 | `test-migrate.mjs` | 29 | Migration tracking: the generated SQL on SQLite, then `migrate.mjs` itself through wrangler — applied twice, a legacy database refused and then baselined |
 | `test-i18n.mjs` | 27 | Lookup, placeholders, plurals, and the catalogue's own health |
 | `smoke.mjs` | 560 | The HTTP layer — see below |
@@ -270,6 +270,7 @@ Features — iCal, team grouping, coverage scoped to a team — are in PLAN.md s
 
 ## Change log
 
+- **2026-12-25** — LINE's `X-Line-Retry-Key` is a UUID, as its documentation asks; it was `wnl-daily-<date>`. Still the same for the same kind, day and group, so LINE can recognise a repeat, except on a forced resend, which gets a new one because LINE refuses a key it has seen in the last 24 hours. Not tried against LINE itself, which stays off. Version `65b45fb3`.
 - **2026-12-25** — The LINE webhook, the audit's last two leads. LINE itself stays off. Version `0cbd67cb`.
   - The group is captured once: an event from another group no longer moves the digest there. A group pinned in `LINE_GROUP_ID` now wins over a captured one, where it was the other way round. Changing groups is **Forget this group** on `/admin/notifications`.
   - A request without a signature is refused unread, and a body over 256 KiB is given up on as it arrives.

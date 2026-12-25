@@ -207,6 +207,20 @@ export function buildWeekAhead(
 	return text.length > TEXT_LIMIT ? `${text.slice(0, TEXT_LIMIT - 1)}…` : text;
 }
 
+/**
+ * The `X-Line-Retry-Key` for one post: a UUID, which is what LINE asks for,
+ * made from what the post is, so the same post always gets the same one.
+ */
+export async function lineRetryKey(kind: string, date: string, groupId: string): Promise<string> {
+	const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`wnl-${kind}-${date}-${groupId}`));
+	const bytes = new Uint8Array(hash).slice(0, 16);
+	// The version and variant bits every UUID carries.
+	bytes[6] = (bytes[6] & 0x0f) | 0x40;
+	bytes[8] = (bytes[8] & 0x3f) | 0x80;
+	const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+	return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
 export type PushResult = { ok: true } | { ok: false; error: string };
 
 /**

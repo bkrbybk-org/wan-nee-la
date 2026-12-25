@@ -209,7 +209,7 @@ Days are named, never numbered: Cloudflare counts from 1 = Sunday, so the `1-5` 
 3. Query confirmed leave overlapping today, for active users.
 4. Nobody on leave → `skipped_empty`, nothing written. Neither channel ever says "nobody is out today".
 5. Per channel, `INSERT OR IGNORE` into `notification_runs` **first**, keyed on (date, kind, channel). If the row already exists, that channel stops. Cron retries and manual re-runs must not double-post, and the daily and week-ahead posts must not suppress each other.
-6. **Push:** encrypt and send to every subscription; a 404 or 410 deletes it. **LINE:** only when `LINE_ENABLED` is `"1"` — otherwise the channel reports `disabled` before touching any config — then `POST https://api.line.me/v2/bot/message/push` with an `X-Line-Retry-Key`, LINE's own idempotency header.
+6. **Push:** encrypt and send to every subscription; a 404 or 410 deletes it. **LINE:** only when `LINE_ENABLED` is `"1"` — otherwise the channel reports `disabled` before touching any config — then `POST https://api.line.me/v2/bot/message/push` with an `X-Line-Retry-Key`, LINE's own idempotency header: a UUID made from the kind, date and group (`lineRetryKey`), or a new one on a forced resend.
 7. Update each log row with its outcome.
 
 The claim in step 5 happens **before** the push, so a crash mid-send fails closed with no message rather than open with two. A send that fails stays logged as `failed` and needs an explicit force to retry, so a flapping error cannot spam the group.

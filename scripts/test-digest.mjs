@@ -13,7 +13,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { GROUP_ID_KEY, runDigest, runWeekAhead } from '../src/notify/digest.ts';
 import { fitPayload } from '../src/notify/push.ts';
-import { LINE_PUSH_URL } from '../src/notify/line.ts';
+import { LINE_PUSH_URL, lineRetryKey } from '../src/notify/line.ts';
 
 let failures = 0;
 const check = (name, cond, detail) => {
@@ -23,6 +23,7 @@ const check = (name, cond, detail) => {
 const eq = (name, got, want) => check(name, JSON.stringify(got) === JSON.stringify(want), `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
 
 // A plain week with no holiday in the seed data.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MON = '2030-03-04';
 const TUE = '2030-03-05';
 const WED = '2030-03-06';
@@ -317,7 +318,13 @@ for (const [name, vars, want] of [
 	eq('line: to the pinned group', body.to, 'C-pinned');
 	check('line: one text message, naming who is away', body.messages.length === 1 && body.messages[0].text.includes('• Ploy — Annual'), JSON.stringify(body));
 	check('line: without the private note', !String(req.body).includes('private note'), String(req.body));
-	eq('line: with a retry key LINE can recognise a repeat by', req.headers['X-Line-Retry-Key'], `wnl-daily-${WED}`);
+	const key = req.headers['X-Line-Retry-Key'];
+	check('line: with a retry key that is a UUID, as LINE asks', UUID.test(key), key);
+	eq('line: the same for the same post, so LINE can recognise a repeat', key, await lineRetryKey('daily', WED, 'C-pinned'));
+	eq('line: and different for another kind, day or group', new Set([key, await lineRetryKey('week', WED, 'C-pinned'), await lineRetryKey('daily', FRI, 'C-pinned'), await lineRetryKey('daily', WED, 'C-other')]).size, 4);
+	await runDigest(w.env, WED, { force: true });
+	const again = sent[1].headers['X-Line-Retry-Key'];
+	check('line: a forced send has a new one, or LINE would refuse it', UUID.test(again) && again !== key, again);
 }
 {
 	const w = world(LINE);
@@ -368,7 +375,7 @@ for (const [name, reply, error] of [
 	check('week: says which days', /• Ploy — Annual.* · Tue\w*, Wed\w*/.test(got.body) && /• Mai — Annual.* · all week/.test(got.body), got.body);
 	check('week: leaves out a Saturday and the week after', !/Pim|Anan/.test(got.body), got.body);
 	eq('week: does not touch the icon count, and replaces nothing of the daily one', ['badge' in got, got.tag], [false, `wnl-week-${MON}`]);
-	eq('week: LINE is given a retry key of its own', sent.find((r) => r.url === LINE_PUSH_URL).headers['X-Line-Retry-Key'], `wnl-week-${MON}`);
+	eq('week: LINE is given a retry key of its own', sent.find((r) => r.url === LINE_PUSH_URL).headers['X-Line-Retry-Key'], await lineRetryKey('week', MON, 'C-pinned'));
 	eq('week: and a log row of its own', w.log().map((r) => `${r.kind} ${r.channel} ${r.status}`), ['daily line sent', 'daily push sent', 'week line sent', 'week push sent']);
 	eq('week: not twice', [(await runWeekAhead(w.env, MON)).status, sent.length], ['skipped_duplicate', 2]);
 }
