@@ -63,13 +63,13 @@ app.get('/me', async (c) => {
  * address Access already authenticates them with, and what the admin table
  * and the calendar both key off of.
  *
- * Privacy rule lives entirely here: the schedule (`entries`) is fetched and
- * shown regardless of who's asking, since it already sits on the shared
- * calendar. `balances` is only fetched, and only rendered, when the viewer is
+ * Privacy rule lives entirely here. A colleague sees what the shared calendar
+ * holds and no more: confirmed leave, of someone still active. Cancelled
+ * bookings are for the person themselves and admins, and so is the page of
+ * someone deactivated, whose history stays for admins only. `balances` is only fetched, and only rendered, when the viewer is
  * the subject themselves or an admin — everyone else gets the section omitted
- * by never receiving the prop, not by receiving zeros. An unknown email gets
- * the exact same 404 as a real-but-mistyped one, so this route can't be used
- * to enumerate who has an account.
+ * by never receiving the prop, not by receiving zeros. An unknown email, a
+ * mistyped one and a former colleague's all get the same 404.
  */
 app.get('/u/:email', async (c) => {
 	const viewer = userOf(c);
@@ -77,7 +77,7 @@ app.get('/u/:email', async (c) => {
 	const email = decodeURIComponent(c.req.param('email')).trim().toLowerCase();
 
 	const subject = await db.getUser(c.env.DB, email);
-	if (!subject) {
+	if (!subject || (!subject.active && !viewer.is_admin)) {
 		return errorPage(c, 404, 'err.notFound', 'err.notFoundDetail');
 	}
 
@@ -85,10 +85,10 @@ app.get('/u/:email', async (c) => {
 	const year = clampInt(c.req.query('y'), nowYear, 2000, 2100);
 	const { minYear, maxYear } = yearNavBounds(nowYear);
 
-	const canSeeBalances = viewer.email === subject.email || viewer.is_admin;
+	const ownerOrAdmin = viewer.email === subject.email || Boolean(viewer.is_admin);
 	const [entries, balances] = await Promise.all([
 		db.listUserLeave(c.env.DB, subject.email, year),
-		canSeeBalances ? db.balancesFor(c.env.DB, subject.email, year, await leaveTypesOf(c)) : Promise.resolve(undefined),
+		ownerOrAdmin ? db.balancesFor(c.env.DB, subject.email, year, await leaveTypesOf(c)) : Promise.resolve(undefined),
 	]);
 
 	return page(
@@ -100,7 +100,7 @@ app.get('/u/:email', async (c) => {
 			year={year}
 			minYear={minYear}
 			maxYear={maxYear}
-			entries={entries}
+			entries={ownerOrAdmin ? entries : entries.filter((e) => e.status === 'confirmed')}
 			balances={balances}
 			version={c.env.CF_VERSION_METADATA?.id}
 		/>,

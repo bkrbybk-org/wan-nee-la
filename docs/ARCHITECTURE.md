@@ -180,9 +180,9 @@ Self-serve model (owner's decision): a POST creates a `confirmed` row directly. 
 | POST | `/api/v1/leave/:id/cancel` | Soft cancel, idempotent. Offers undo. |
 | POST | `/api/v1/leave/:id/undo` | Undo the last cancel or edit within ten minutes, after re-running the booking rules. |
 | GET | `/me?y=&list=` | Next leave (under way, tomorrow, or in N days) with a Book button to `/book`; balances, an overdrawn one in the error colour as days over; one list switched between Upcoming — every confirmed booking from today on, any year, soonest first (`listUpcomingFor`) — and Earlier in the year, with cancelled ones folded under a `<details>`; days off by month (`monthlyDays`: each day in the month it falls in, so leave over New Year splits across the years while the balance charges it to the year it starts in). Each row links to the booking's page, where it is edited or removed. Year navigation. |
-| GET | `/u/:email` | One person's leave. Schedule shared; balances to them and admins; notes never. |
+| GET | `/u/:email` | One person's leave. Colleagues see confirmed leave of active people; cancelled leave, balances and the page of someone deactivated are for them and admins; notes never. |
 | GET · POST | `/me/settings` | Display name, Monday or Sunday first, English or Thai — one form, one Save. All three are checked before any is written; the confirmation comes back in the language just chosen. The name is kept to one line (`cleanDisplayName`, `src/domain/people.ts`): control characters, line separators and direction overrides become spaces, since the digests are plain text one person per line. Replaced `/me/name`, `/me/week-start` and `/me/lang`. |
-| POST | `/api/v1/push/subscribe` · `/api/v1/push/unsubscribe` | This browser's subscription. Unsubscribe is scoped to its owner. |
+| POST | `/api/v1/push/subscribe` · `/api/v1/push/unsubscribe` | This browser's subscription, ten to a person. Unsubscribe is scoped to its owner. |
 | POST | `/api/v1/push/test` | Push to the caller's own browsers. |
 | GET | `/admin` | Overview, admin only like everything under it: the holiday reminder, four figures (away today, people with notifications on, the last 09:00 digest, changes in seven days) and a tile per section. An old `/admin?audit_…` link is sent on to `/admin/activity`. |
 | GET | `/admin/people?y=` | The roster for a year, read-only: one row per person, one column per offered type, each cell days used of days allotted ("4.5 / 10", `usedByTypeForYear` — charged to the year a booking starts, as the balance is), over the allowance in the error colour and in words for a screen reader; the allowance through `allottedFor`, so an unset year shows what the booking check enforces. The bell is a count of browsers, never an endpoint. |
@@ -213,7 +213,7 @@ Days are named, never numbered: Cloudflare counts from 1 = Sunday, so the `1-5` 
 
 The claim in step 5 happens **before** the push, so a crash mid-send fails closed with no message rather than open with two. A send that fails stays logged as `failed` and needs an explicit force to retry, so a flapping error cannot spam the group.
 
-Message: **plain text**, one line per person — name, leave type, half-day marker, and the span for multi-day leave. Not a Flex bubble: a Flex payload is a second thing that can be rejected for schema reasons at 09:00 with nobody watching, and it costs the same under LINE's per-member billing.
+Message: **plain text**, one line per booking — name, leave type, half-day marker, and the span for multi-day leave. Not a Flex bubble: a Flex payload is a second thing that can be rejected for schema reasons at 09:00 with nobody watching, and it costs the same under LINE's per-member billing.
 
 The browser notification's **title** is the message on its own: `วันนี้ Mai, Nok ลา`, three names and then a count (`และอีก 3 คน`). Thai only, unlike the bilingual body, because a lock screen gives a title one line and pairing each name list with a translation would push the names out of view. The Monday week-ahead push keeps `Away this week · N people` — `วันนี้` means today, and that post is not about today.
 
@@ -400,11 +400,13 @@ Two kinds of post, too: the daily "out today" digest, and a week-ahead summary o
 
 Implemented directly against RFC 8291 (`aes128gcm` payload encryption) and RFC 8292 (VAPID) in `src/notify/push.ts`, using only WebCrypto. No dependency: every primitive is in the runtime, and the alternative is handing the VAPID private key to an unaudited package. RFC 8291 §5 publishes a complete worked example, so the implementation is asserted against the spec's own bytes rather than against a reading of it.
 
-Three consequences worth knowing:
+Consequences worth knowing:
 
 - **The message travels inside the payload.** A service worker wakes with no page open, and a fetch to an origin behind Access returns a login redirect — so it cannot pull the digest itself. The text is encrypted end to end; the push service forwards bytes it cannot read.
 - **Only real push services.** `parseSubscription` accepts an endpoint on FCM, Mozilla's autopush, Apple's or Windows' push service (`isPushService`), not any https URL: a subscription is an address the Worker posts to every morning, and anyone signed in could otherwise point it at their own server.
-- **Subscriptions are per browser, not per person.** The endpoint is the primary key. Re-subscribing reassigns ownership to whoever is signed in, which is what makes a shared machine safe after someone signs out.
+- **Subscriptions are per browser, not per person.** The endpoint is the primary key. Subscribing again reassigns ownership to whoever is signed in. The browser keeps its subscription when people change, so the page does it unasked: `client/push.ts` remembers an opaque key for the person last registered (`pushSetup` in `server/common.tsx`) and registers again when it differs, and once a day besides. If the server cannot be reached, someone else's subscription reads as off.
+- **Ten browsers a person** (`MAX_SUBSCRIPTIONS`), because every row is a request the digest makes. An eleventh replaces the one longest without a delivery.
+- **4,096 bytes is the whole encrypted body** a push service must accept. `fitPayload` measures the finished JSON in bytes and cuts the text between lines; one over the limit would be refused for everybody.
 - **Dead endpoints are pruned on send.** 404 and 410 mean gone for good and the row is deleted; anything else may be transient and is retried tomorrow.
 
 **Asking people.** The bell in the app bar is the switch. The calendar also carries an invitation (`PushNudge` in `views/layout.tsx`), rendered hidden; `client/push.ts` shows it only to a browser whose permission is still `default`, i.e. one that has never been asked. "Turn on" clicks the panel's own button, so there is one path to subscribing. On an iPhone Safari tab it gives the Home Screen step instead. "Not now" is remembered in `localStorage` for 30 days. A browser that is subscribed, turned off, or blocked never sees it.

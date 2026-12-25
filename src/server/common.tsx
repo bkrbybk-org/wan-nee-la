@@ -5,7 +5,7 @@ import { holidayGap, type HolidayGap } from '../domain/holidays.ts';
 import { t, tm, toLang, type Message, type StringKey } from '../i18n/strings.ts';
 import * as db from '../repo/db.ts';
 import { ErrorCard, ErrorPage, Layout } from '../views/layout.tsx';
-import { PushKeyProvider } from '../views/site.tsx';
+import { PushProvider, type PushSetup } from '../views/site.tsx';
 import { personKeys } from '../views/person.ts';
 import { pushConfigured } from '../notify/digest.ts';
 import { shouldTellOwner, tellOwner, type OwnerNoticeAction } from '../notify/owner.ts';
@@ -221,9 +221,20 @@ export function errorPage(c: Ctx, status: 403 | 404 | 500, title: StringKey, det
 	);
 }
 
-export function page(c: Ctx, node: Child, status?: 403 | 404 | 500) {
-	const pushKey = pushConfigured(c.env) ? c.env.VAPID_PUBLIC_KEY : '';
-	return c.html(<PushKeyProvider value={pushKey}>{node}</PushKeyProvider>, status);
+export async function page(c: Ctx, node: Child, status?: 403 | 404 | 500) {
+	return c.html(<PushProvider value={await pushSetup(c)}>{node}</PushProvider>, status);
+}
+
+/**
+ * What the bell needs. The owner is keyed with the push private key because it
+ * is a secret already at hand wherever there is a bell, which saves every page
+ * a query for the calendar's salt. It is only ever compared with itself.
+ */
+async function pushSetup(c: Ctx): Promise<PushSetup> {
+	const email = c.get('user')?.email;
+	if (!pushConfigured(c.env) || !email) return { key: '', owner: '' };
+	const owners = await personKeys(`push-owner:${c.env.VAPID_PRIVATE_KEY}`, [email]);
+	return { key: c.env.VAPID_PUBLIC_KEY, owner: owners.get(email) ?? '' };
 }
 
 export function validDateOr(raw: string | undefined, fallback: string): string {

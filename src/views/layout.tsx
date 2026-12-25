@@ -12,7 +12,7 @@ import {
 	PersonIcon,
 } from './icons.tsx';
 import { LangProvider, useT } from '../i18n/context.tsx';
-import { usePushKey } from './site.tsx';
+import { usePush } from './site.tsx';
 import { initials } from './person.ts';
 import { logoSvg } from './logo.ts';
 import type { HolidayGap } from '../domain/holidays.ts';
@@ -315,7 +315,7 @@ export function YearNav({ basePath, year, minYear, maxYear }: { basePath: string
  */
 function NotificationsBell() {
 	const t = useT();
-	const key = usePushKey();
+	const { key, owner } = usePush();
 	if (!key) return null;
 	return (
 		<>
@@ -372,7 +372,7 @@ function NotificationsBell() {
 				</div>
 				<p class="muted">{t('push.help')}</p>
 				<p class="push-status" data-push-status aria-live="polite"></p>
-				<div class="actions" data-vapid-key={key}>
+				<div class="actions" data-vapid-key={key} data-push-owner={owner}>
 					<button type="button" class="btn primary" data-push-enable hidden>
 						<BellIcon class="sm" />
 						{t('push.on')}
@@ -402,7 +402,7 @@ function NotificationsBell() {
  */
 function PushNudge() {
 	const t = useT();
-	const key = usePushKey();
+	const { key } = usePush();
 	if (!key) return null;
 	return (
 		<div class="banner nudge" data-push-nudge hidden>

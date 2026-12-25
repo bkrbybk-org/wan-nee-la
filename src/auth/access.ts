@@ -182,6 +182,24 @@ export function isLoopback(ip: string): boolean {
 	return a === '::1' || /^127(\.\d{1,3}){3}$/.test(a) || /^::ffff:127(\.\d{1,3}){3}$/.test(a);
 }
 
+/**
+ * Whether an Origin header names this site: the same host, over https.
+ *
+ * Plain http is taken only from a caller on this machine, which is
+ * `wrangler dev`. Told by address and not by hostname, for the reason given in
+ * `authenticate`: locally the Host is rewritten to the configured route.
+ */
+export function isOwnOrigin(origin: string, host: string, callerIp: string): boolean {
+	let url: URL;
+	try {
+		url = new URL(origin);
+	} catch {
+		return false;
+	}
+	if (url.host !== host) return false;
+	return url.protocol === 'https:' || (url.protocol === 'http:' && isLoopback(callerIp));
+}
+
 export type AuthResult ={ ok: true; identity: Identity | ServiceIdentity } | { ok: false; reason: string };
 
 /**

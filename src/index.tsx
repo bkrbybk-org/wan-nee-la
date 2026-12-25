@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { routePath } from 'hono/route';
-import { authenticate, isService } from './auth/access.ts';
+import { authenticate, isOwnOrigin, isService } from './auth/access.ts';
 import { bangkokToday } from './domain/dates.ts';
 import * as db from './repo/db.ts';
 import { ErrorPage, THEME_SCRIPT } from './views/layout.tsx';
@@ -214,6 +214,10 @@ app.use('*', async (c, next) => {
  * because every mutation below this line is a same-origin form submit or fetch
  * from our own pages.
  *
+ * The scheme counts too: `http://` on our own name is not one of our pages, it
+ * is whatever a network in the middle chose to answer with. `isOwnOrigin` has
+ * the one exception, `wrangler dev`.
+ *
  * A *missing* Origin is refused too, not waved through. Every browser sends it
  * on a POST, so absence means something that is not one of our pages — and
  * "allow when the header is absent" is the standard way this check is quietly
@@ -226,13 +230,7 @@ app.use('*', async (c, next) => {
 
 	const origin = c.req.header('Origin');
 	const host = c.req.header('Host');
-	let originHost = '';
-	try {
-		originHost = origin ? new URL(origin).host : '';
-	} catch {
-		originHost = '';
-	}
-	if (!origin || !host || originHost !== host) {
+	if (!origin || !host || !isOwnOrigin(origin, host, c.req.header('CF-Connecting-IP') ?? '')) {
 		return c.text('Cross-origin request rejected.', 403);
 	}
 	return next();

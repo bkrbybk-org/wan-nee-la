@@ -227,6 +227,10 @@ Cloudflare Access authenticates but does not stop a cross-site form POST — its
 
 Accepted rather than a token scheme because every mutation here is a same-origin form submit, and browsers have sent `Origin` on cross-site POSTs for years. The gap: a request with **no** `Origin` header at all is allowed through, which keeps non-browser clients (curl, the tests above) working. Revisit if this ever gets a public or API-key surface.
 
+**Tightened 2026-08-25:** a request with no `Origin` is refused too.
+
+**Tightened 2026-12-25**, version `26fc470c`: the scheme must be https as well (`isOwnOrigin`). Comparing hosts alone let `http://` on our own name through, a page anyone in the middle of a plain-http connection can serve. Not shown to be reachable, since that depends on the zone and the browser. Plain http is taken only from a loopback caller, for `wrangler dev`.
+
 
 **Tightened.** The check used to allow a request whose `Origin` header was *absent*, which is the standard way this defence is quietly defeated. It now requires a matching Origin on every state-changing request. Every browser sends it on a POST, so absence means the request did not come from one of our pages.
 
@@ -631,3 +635,21 @@ Nothing reported it because silence is also what a day with nobody away looks li
 Dependabot *alerts* are switched off for the repository, so nothing announces these. That is a setting under Settings → Code security.
 
 **Resolved 2026-12-24**, version `f9ffd3b8`: Hono 4.13.28, Wrangler 4.177.0, typescript-eslint 8.77.0, eslint 10.17.0 and the in-range transitive fixes; `npm audit` reports none. The same requests were tried again: `/admin/%0A` is now refused by authentication, headers and all. eslint had been held at 10.9 because the npm registry refused `@keyv/serialize`; a clean install with an empty cache now succeeds. Hono 5 and TypeScript 7 are out and were left for their own review. Dependabot alerts are still off.
+
+---
+
+## #49 — `/u/:email` showed colleagues more than the calendar does `resolved`
+
+Found 2026-12-25 by a security audit of the code. The page listed every booking of any address with a user row, whoever asked. So a signed-in colleague who knew the address could read the leave of someone deactivated, and anyone's cancelled bookings. The calendar, feed and digest leave both out, and the decision that a former colleague's history stays for admins was not applied here. No notes or balances were shown.
+
+**Fixed 2026-12-25**, version `26fc470c`: a deactivated person's page is a 404 to anyone but an admin, and cancelled bookings go only to the person and admins. The smoke suite checks each case as a colleague, as the person and as an admin.
+
+---
+
+## #50 — Push: a shared browser, no limit, and long digests `resolved`
+
+From the same audit, all fixed 2026-12-25 in version `26fc470c`:
+
+- **A shared browser kept notifying the person before.** The browser's subscription outlives a change of person, the bell read "on" from the browser alone, and only pressing "Turn on" would have moved the row. The page now registers it again when the person changes.
+- **No limit on subscriptions.** Anyone signed in could add rows without end, each a request at 09:00. Ten a person now.
+- **A long digest would have reached nobody.** The text was limited to 4,900 characters for LINE, but a push carries 4,096 bytes and a Thai letter is three. It would have taken several dozen people away on one day, so it never happened. It is now cut to fit.

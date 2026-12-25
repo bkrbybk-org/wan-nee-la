@@ -1068,6 +1068,26 @@ async function main() {
 		(await postJson('/api/v1/push/subscribe', sub('evil'), { origin: 'https://evil.example' })).status,
 		403,
 	);
+	// One person's browsers are limited, and the longest silent makes room.
+	{
+		const mine = () => d1Rows(`SELECT endpoint FROM push_subscriptions WHERE user_email = '${ADMIN}'`).map((r) => r.endpoint);
+		d1(`UPDATE push_subscriptions SET created_at = '2020-01-01T00:00:00+07:00', last_seen = '2099-01-01T00:00:00+07:00' WHERE endpoint = '${endpointOf('admin-laptop')}'`);
+		d1(`INSERT INTO push_subscriptions (endpoint, user_email, p256dh, auth, created_at) VALUES ('${endpointOf('neighbour')}', 'neighbour@example.com', '${P256DH}', '${AUTH}', '2019-01-01T00:00:00+07:00')`);
+		for (let i = 1; i <= 9; i++) {
+			await postJson('/api/v1/push/subscribe', sub(`cap-${i}`));
+			d1(`UPDATE push_subscriptions SET created_at = '2021-01-0${i}T00:00:00+07:00' WHERE endpoint = '${endpointOf(`cap-${i}`)}'`);
+		}
+		eq('push cap: ten browsers are kept', mine().length, 10);
+		await postJson('/api/v1/push/subscribe', sub('cap-1'));
+		eq('push cap: registering one of them again drops none', mine().length, 10);
+		await postJson('/api/v1/push/subscribe', sub('cap-10'));
+		eq('push cap: an eleventh does not make eleven', mine().length, 10);
+		check('push cap: the new one is in', mine().includes(endpointOf('cap-10')), mine().join());
+		check('push cap: the longest silent is out', !mine().includes(endpointOf('cap-1')), mine().join());
+		check('push cap: an old one still being reached stays', mine().includes(endpointOf('admin-laptop')), mine().join());
+		eq("push cap: nobody else's is touched", d1Rows(`SELECT COUNT(*) AS n FROM push_subscriptions WHERE endpoint = '${endpointOf('neighbour')}'`)[0]?.n, 1);
+		d1(`DELETE FROM push_subscriptions WHERE endpoint != '${endpointOf('admin-laptop')}'`);
+	}
 	eq('push: nothing stored by the rejected calls', d1Rows('SELECT COUNT(*) AS n FROM push_subscriptions')[0]?.n, 1);
 
 	const noVapid = await postJson('/api/v1/push/test', {});
@@ -1285,6 +1305,21 @@ async function main() {
 
 	const ownPage = await (await fetch(`${BASE}/u/${encodeURIComponent(OTHER)}`)).text();
 
+	// What the shared calendar does not hold, a colleague's page does not either.
+	{
+		const seed = (id, email, status) =>
+			d1(`INSERT INTO leave_requests (id, user_email, leave_type_id, start_date, end_date, start_half, end_half, days_total, note, note_private, status, created_at)
+				VALUES ('${id}', '${email}', 1, '2031-03-04', '2031-03-04', 'full', 'full', 1, NULL, 1, '${status}', '2026-01-01')`);
+		d1(`INSERT INTO users (email, display_name, is_admin, active, created_at) VALUES ('former@example.com', 'Former Colleague', 0, 0, '2026-01-01')`);
+		seed('u-former', 'former@example.com', 'confirmed');
+		seed('u-admin-cancelled', ADMIN, 'cancelled');
+		seed('u-own-cancelled', OTHER, 'cancelled');
+		const rows = async (email) => ((await (await fetch(`${BASE}/u/${encodeURIComponent(email)}?y=2031`)).text()).match(/my-row/g) ?? []).length;
+		eq('person page: a colleague gets a 404 for someone who has left', (await fetch(`${BASE}/u/former%40example.com`)).status, 404);
+		eq("person page: a colleague's cancelled leave is not shown", await rows(ADMIN), 0);
+		check('person page: your own is', (await rows(OTHER)) > 0, 'own cancelled booking missing');
+	}
+
 	// --- leave an admin booked for them ---------------------------------------
 	{
 		check('book for: My leave says who booked it for them', /data-by-other[^>]*>Booked for you by /.test(await (await fetch(`${BASE}/me`)).text()), 'no marker on /me');
@@ -1445,6 +1480,15 @@ async function main() {
 	// --- cancellation is idempotent ----------------------------------------
 	await stopServer();
 	await startServer(ADMIN);
+
+	{
+		const former = await fetch(`${BASE}/u/former%40example.com?y=2031`);
+		eq('person page: an admin still opens that of someone who has left', former.status, 200);
+		check('person page: with their history', (await former.text()).includes('my-row'), 'no rows');
+		check("person page: an admin sees anyone's cancelled leave", (await (await fetch(`${BASE}/u/${encodeURIComponent(OTHER)}?y=2031`)).text()).includes('my-row'), 'no rows');
+		d1("DELETE FROM leave_requests WHERE id IN ('u-former', 'u-admin-cancelled', 'u-own-cancelled')");
+		d1("DELETE FROM users WHERE email = 'former@example.com'");
+	}
 
 	res = await post(`/api/v1/leave/${bookingId}/cancel`);
 	eq('owner can cancel', flashOf(res)?.kind, 'ok');

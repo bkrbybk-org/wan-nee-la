@@ -456,6 +456,63 @@ async function main() {
 	await sleep(500);
 	check('invitation: and it stays away on the next visit', await evaluate("document.querySelector('[data-push-nudge]').hidden"), 'back again');
 
+	// A browser that already holds a subscription when somebody else signs in.
+	// Headless Chrome cannot make a real one without a push service, so the
+	// browser's side is stood in for; the page, the server and the row are real.
+	{
+		const endpoint = 'https://fcm.googleapis.com/fcm/send/shared-browser';
+		const keys = { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' };
+		const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', {
+			source: `(() => {
+				const held = { endpoint: '${endpoint}', options: {}, toJSON: () => (${JSON.stringify({ endpoint, keys })}), unsubscribe: async () => true };
+				PushManager.prototype.getSubscription = async () => held;
+				window.__registered = 0;
+				const real = window.fetch;
+				window.fetch = (url, init) => {
+					if (String(url).endsWith('/push/subscribe')) {
+						window.__registered++;
+						if (localStorage.getItem('test-offline')) return Promise.reject(new TypeError('offline'));
+					}
+					return real(url, init);
+				};
+			})()`,
+		});
+		const own = (email) =>
+			sqlite.prepare('INSERT INTO push_subscriptions (endpoint, user_email, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET user_email = excluded.user_email').run(endpoint, email, keys.p256dh, keys.auth, '2026-01-01');
+		const owner = () => sqlite.prepare('SELECT user_email FROM push_subscriptions WHERE endpoint = ?').get(endpoint)?.user_email;
+		const visit = async () => {
+			await open('/');
+			await waitFor("document.querySelector('[data-push-status]').textContent !== ''", 5000);
+			return evaluate("`${document.querySelector('[data-push-bell]').dataset.pushState}, registered ${window.__registered}`");
+		};
+		const last = "localStorage.getItem('wnl-push-registered')";
+
+		own('mai@example.com');
+		eq('shared browser: opening a page as someone else registers it', await visit(), 'on, registered 1');
+		eq('shared browser: and it is theirs from then on', owner(), ADMIN);
+		check('shared browser: what it remembers does not name them', !(await evaluate(last)).includes(ADMIN), await evaluate(last));
+		eq('shared browser: the next page has nothing to do', await visit(), 'on, registered 0');
+
+		// As the browser is left by the person before.
+		own('mai@example.com');
+		await evaluate("localStorage.setItem('wnl-push-registered', 'ffffffffffffffff' + localStorage.getItem('wnl-push-registered').slice(16))");
+		eq('shared browser: a change of person registers it again', await visit(), 'on, registered 1');
+		eq('shared browser: and moves it back', owner(), ADMIN);
+
+		// Yesterday's registration, by the same person.
+		await evaluate("localStorage.setItem('wnl-push-registered', localStorage.getItem('wnl-push-registered').replace(/ \\d{4}-\\d\\d-\\d\\d /, ' 2026-01-01 '))");
+		await evaluate("localStorage.setItem('test-offline', '1')");
+		eq('shared browser: their own stays on when the server cannot be reached', await visit(), 'on, registered 1');
+		await evaluate("localStorage.setItem('wnl-push-registered', 'ffffffffffffffff' + localStorage.getItem('wnl-push-registered').slice(16))");
+		eq("shared browser: someone else's is not called on", await visit(), 'off, registered 1');
+
+		await evaluate("['test-offline', 'wnl-push-registered'].forEach((k) => localStorage.removeItem(k))");
+		await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+		sqlite.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(endpoint);
+		await open('/');
+		await sleep(500);
+	}
+
 	// Month swipe last on the phone: it leaves the page.
 	const nextMonth = await evaluate("new URL(document.querySelector('[data-month-next]').href).search");
 	await swipe('.grid-view', -200);

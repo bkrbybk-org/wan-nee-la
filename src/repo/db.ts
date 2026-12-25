@@ -1002,6 +1002,9 @@ export async function pruneHistory(db: D1Database, today: string): Promise<{ not
 // Push subscriptions
 // ---------------------------------------------------------------------------
 
+/** Browsers one person can have notifications on in. */
+const MAX_SUBSCRIPTIONS = 10;
+
 export interface StoredSubscription {
 	endpoint: string;
 	user_email: string;
@@ -1015,22 +1018,40 @@ export interface StoredSubscription {
  * Keyed on the endpoint, and the owner is overwritten along with the keys: the
  * same browser profile re-subscribing after a different person signed in must
  * end up owned by whoever is signed in now, not by whoever registered it first.
+ *
+ * Past MAX_SUBSCRIPTIONS the person's longest-silent browser makes room. Every
+ * row is a request the digest makes, so one person must not be able to add them
+ * without end; and replacing beats refusing, since the one that goes is most
+ * likely a browser they no longer have.
  */
 export async function saveSubscription(
 	db: D1Database,
 	sub: { endpoint: string; p256dh: string; auth: string },
 	email: string,
 ): Promise<void> {
-	await db
-		.prepare(
-			`INSERT INTO push_subscriptions (endpoint, user_email, p256dh, auth, created_at)
-			 VALUES (?, ?, ?, ?, ?)
-			 ON CONFLICT(endpoint) DO UPDATE SET user_email = excluded.user_email,
-			                                     p256dh = excluded.p256dh,
-			                                     auth = excluded.auth`,
-		)
-		.bind(sub.endpoint, email, sub.p256dh, sub.auth, bangkokNow())
-		.run();
+	await db.batch([
+		db
+			.prepare(
+				`INSERT INTO push_subscriptions (endpoint, user_email, p256dh, auth, created_at)
+				 VALUES (?, ?, ?, ?, ?)
+				 ON CONFLICT(endpoint) DO UPDATE SET user_email = excluded.user_email,
+				                                     p256dh = excluded.p256dh,
+				                                     auth = excluded.auth`,
+			)
+			.bind(sub.endpoint, email, sub.p256dh, sub.auth, bangkokNow()),
+		// The one just saved is never the one to go, however old its row is.
+		db
+			.prepare(
+				`DELETE FROM push_subscriptions
+				  WHERE user_email = ?1 AND endpoint != ?2
+				    AND endpoint NOT IN (
+				        SELECT endpoint FROM push_subscriptions
+				         WHERE user_email = ?1 AND endpoint != ?2
+				         ORDER BY COALESCE(last_seen, created_at) DESC, created_at DESC
+				         LIMIT ?3)`,
+			)
+			.bind(email, sub.endpoint, MAX_SUBSCRIPTIONS - 1),
+	]);
 }
 
 /** Remove one subscription. Scoped to its owner so an endpoint cannot be unsubscribed by someone else. */

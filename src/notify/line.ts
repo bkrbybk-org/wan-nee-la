@@ -106,7 +106,7 @@ export function buildDigest(date: string, entries: readonly LeaveEntry[]): strin
 }
 
 /**
- * The Monday week-ahead post: one line per person, with the days they are away.
+ * The Monday week-ahead post: one line per person and type of leave, with the days they are away.
  *
  * Grouped by person rather than listed by day, because the question on a Monday
  * morning is "who will I be missing this week", not "what does Thursday look
@@ -114,6 +114,7 @@ export function buildDigest(date: string, entries: readonly LeaveEntry[]): strin
  * no extra information.
  */
 export interface WeekAwayPerson {
+	email: string;
 	name: string;
 	type: string;
 	days: string[];
@@ -141,10 +142,15 @@ export function weekAway(
 			const key = `${e.user_email}|${e.type_label_en}`;
 			const found = byPerson.get(key);
 			if (found) found.days.push(d);
-			else byPerson.set(key, { name: cleanDisplayName(e.display_name), type: e.type_label_en, days: [d] });
+			else byPerson.set(key, { email: e.user_email, name: cleanDisplayName(e.display_name), type: e.type_label_en, days: [d] });
 		}
 	}
 	return byPerson;
+}
+
+/** How many people that is: someone with two types of leave has two lines, and is one person. */
+export function countAway(away: ReadonlyMap<string, WeekAwayPerson>): number {
+	return new Set([...away.values()].map((p) => p.email)).size;
 }
 
 export function buildWeekAhead(
@@ -163,7 +169,8 @@ export function buildWeekAhead(
 		lines.push(`• ${person.name} — ${person.type} · ${when}`);
 	}
 
-	lines.push('', `${byPerson.size} ${byPerson.size === 1 ? 'person' : 'people'} away.`);
+	const people = countAway(byPerson);
+	lines.push('', `${people} ${people === 1 ? 'person' : 'people'} away.`);
 
 	const text = lines.join('\n');
 	return text.length > TEXT_LIMIT ? `${text.slice(0, TEXT_LIMIT - 1)}…` : text;

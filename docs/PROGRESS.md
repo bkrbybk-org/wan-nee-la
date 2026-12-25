@@ -1,6 +1,6 @@
 # wan-nee-la — Progress
 
-Updated: 2026-12-24
+Updated: 2026-12-25
 
 > This repo is **public**. Every account id, hostname, database id and Access
 > value below is a placeholder; the real ones live in `wrangler.local.jsonc`,
@@ -8,7 +8,7 @@ Updated: 2026-12-24
 
 ## Status
 
-Deployed and serving. Version `c08b5773-8756-4b77-ac03-584e788c0c00`, deployed 2026-12-25 with `npm run ship`, D1 `<database-id>` in APAC, behind Cloudflare Access on `<hostname>`. Production checks passed: the new version serves all traffic, `/health` and `/` both 302 to Access, production D1 answers, all twelve migrations are applied, and `shield:probe` stops all 17 violating requests at the edge (run again 2026-12-25, with no var drift).
+Deployed and serving. Version `26fc470c-508b-45e6-a983-871e4d57a813`, deployed 2026-12-25 with `npm run ship`, D1 `<database-id>` in APAC, behind Cloudflare Access on `<hostname>`. Production checks passed: the new version serves all traffic, `/health` and `/` both 302 to Access, production D1 answers, all twelve migrations are applied, and `shield:probe` stops all 17 violating requests at the edge (run again 2026-12-25, with no var drift).
 
 **In real use.** Twelve active users, 37 confirmed bookings, 32 holidays (21 of them 2027's), four leave types, 68 rows in the audit trail (read 2026-12-24). That changes what matters here: the shared surfaces now have a real audience, so note visibility, the audit trail and the privacy rules on `/u/:email` are load-bearing rather than theoretical.
 
@@ -125,7 +125,7 @@ Two consequences worth remembering:
 
 **Week start** — each person chooses Monday or Sunday on `/me/settings`. Presentation only: weekends stay Saturday and Sunday and no quota arithmetic changes. Stored per user in D1 rather than `localStorage`, because the grid is rendered on the server.
 
-**Per-person page** — `/u/:email` shows one person's leave for a year. Their schedule is visible to everyone, because it is already on the shared calendar; their balances only to themselves and admins, because "12 of 30 sick days used" is an aggregate the calendar does not reveal; their notes to nobody at all, including themselves and admins ([ISSUES.md](ISSUES.md) #20).
+**Per-person page** — `/u/:email` shows one person's leave for a year. Colleagues see what the shared calendar holds: confirmed leave, of people still active. Cancelled bookings show only to the person and admins, and the page of someone deactivated is a 404 to anyone but an admin; their balances only to themselves and admins, because "12 of 30 sick days used" is an aggregate the calendar does not reveal; their notes to nobody at all, including themselves and admins ([ISSUES.md](ISSUES.md) #20).
 
 **Accessibility** — the month grid is a real `<table>` with column headers, so a screen reader gets row and column relationships without a JS keyboard model. Each cell announces its full date rather than a bare digit, each entry announces name, type, half-day and date rather than a repeated name, today carries `aria-current="date"`, and there is a skip link. On a phone, changing the day card tells a screen reader the day and who is away, once; the days-off-by-month chart on `/me` has a table behind it. Contrast measured at AA or better in both themes.
 
@@ -159,15 +159,16 @@ Two consequences worth remembering:
 | --- | --- | --- |
 | `test-dates.mjs` | 114 | Bangkok boundary, half-days, weekends, holidays, month grids |
 | `test-leave.mjs` | 180 | Booking rules, an overdrawn edit that adds no days, display names kept to one line, balances and the per-year allowance fallback, retired types, the admin leave-type form, calendar placement, note visibility, the rejected-booking draft codec |
-| `test-line.mjs` | 43 | Webhook signature, group-id extraction, daily and week-ahead digest text, the cron's weekdays by name |
+| `test-line.mjs` | 46 | Webhook signature, group-id extraction, daily and week-ahead digest text, the cron's weekdays by name |
 | `test-push.mjs` | 55 | RFC 8291 encryption against the spec's worked example, VAPID token and signature, the `วันนี้ … ลา` and week-ahead titles, the notice a booking's owner gets when someone else changes it, the year-end reminder, which hosts a subscription may point at |
 | `test-holidays.mjs` | 45 | Parsing a pasted holiday list, and its bounds; what an import would change; the reminder to enter next year's |
 | `test-report.mjs` | 30 | Leave counted over a span — cut to it, halves where they fall — per person and per month; the CSV writer and its formula guard; unused leave for the year end |
-| `test-auth.mjs` | 15 | The development bypass: honoured for a loopback caller only, refused for any other |
+| `test-auth.mjs` | 66 | The development bypass, for a loopback caller only; Access tokens with real RSA keys; the cross-origin guard's host and scheme |
+| `test-digest.mjs` | 77 | Sending the daily and week-ahead posts, from the database to the encrypted request, and what fits in one |
 | `test-migrate.mjs` | 29 | Migration tracking: the generated SQL on SQLite, then `migrate.mjs` itself through wrangler — applied twice, a legacy database refused and then baselined |
 | `test-i18n.mjs` | 27 | Lookup, placeholders, plurals, and the catalogue's own health |
-| `smoke.mjs` | 537 | The HTTP layer — see below |
-| `test-browser.mjs` | 85 | Nine screenshots compared with per-platform references (the month on a phone, light, dark and in Thai, and a laptop; the booking dialog, My leave and a booking's page on a laptop; the admin People page on both), and axe-core's WCAG 2.1 A/AA rules on nine pages, failing on anything serious — then the calendar's own script in headless Chrome: the phone's day card, tapping and swiping it, what a screen reader is told, the folding Book button, the days-off-by-month chart, the busy-day count, the card staying on screen under both banners, the month swipe, the notification invitation, the entry popup, drag-to-move, remove and undo, booking from an empty day and the button held when the allowance cannot cover it, the narrower weekend columns with the bars still on their days, the phone's folded Upcoming (four days shown, today's hidden group not counted) and its colour key, the phone's Today card, dragging across days to book them, the Thai interface |
+| `smoke.mjs` | 550 | The HTTP layer — see below |
+| `test-browser.mjs` | 93 | Nine screenshots compared with per-platform references (the month on a phone, light, dark and in Thai, and a laptop; the booking dialog, My leave and a booking's page on a laptop; the admin People page on both), and axe-core's WCAG 2.1 A/AA rules on nine pages, failing on anything serious — then the calendar's own script in headless Chrome: the phone's day card, tapping and swiping it, what a screen reader is told, the folding Book button, the days-off-by-month chart, the busy-day count, the card staying on screen under both banners, the month swipe, the notification invitation, the entry popup, drag-to-move, remove and undo, booking from an empty day and the button held when the allowance cannot cover it, the narrower weekend columns with the bars still on their days, the phone's folded Upcoming (four days shown, today's hidden group not counted) and its colour key, the phone's Today card, dragging across days to book them, the Thai interface |
 | `check-openapi.mjs` | — | Each of the 43 routes is either documented in `openapi.yaml` or deliberately listed as not, and the API Shield 3.0.3 copy still builds from it, and its validation fingerprint moves only when validation does |
 
 The smoke suite boots a real worker against a scratch database and exercises what pure functions cannot reach: the CSRF guard, ownership checks on edit and cancel, booking rules over real requests, the open-redirect guards on `returnTo` **and on the `Referer` header**, note visibility across two identities, the audit trail's contents, the security headers, digest decisions, the webhook signature, push subscription ownership, admin authorisation, undo and its re-validation, next-year and cross-year quota, a LINE channel switched off by its flag, adding, retiring and deleting leave types, and history pruning through the real scheduled handler, the audit trail's filter and pages, the admin's notifications column, and an unhandled error — a table renamed under the running server — answering in the app's own shapes and logged by route pattern, never by path.
@@ -201,7 +202,7 @@ What follows is decisions, unfinished configuration, accepted trade-offs and deb
 ### Accepted
 
 - **Concurrent booking can overdraw a quota** (#7, #12). D1 has no row locking; the window is milliseconds and an overdraw is visible and correctable in `/admin`.
-- **CSRF is an Origin check, not a token** (#11) — tightened on 2026-08-25 to require a matching Origin rather than merely reject a mismatched one. A missing header is now refused, since every browser sends it on a POST. The LINE webhook, which genuinely has none, sits above that middleware and proves itself with a signature.
+- **CSRF is an Origin check, not a token** (#11) — tightened on 2026-08-25 to require a matching Origin rather than merely reject a mismatched one. A missing header is now refused, since every browser sends it on a POST; since 2026-12-25 so is our own name over plain http. The LINE webhook, which genuinely has none, sits above that middleware and proves itself with a signature.
 - **`/u/:email` confirms whether an address exists** (#19). Everyone who can probe it is an authenticated colleague and the names are already on the shared calendar. The fix, if it ever matters, is an opaque id in the URL.
 - **Browser notifications need an installed web app on iPhone** (#21). Apple exposes no Push API to a Safari tab. The card says so rather than offering a button that cannot work.
 - **A digest notification shows names on a lock screen** (#22). Encrypted end to end; what the phone then does with it is the recipient's setting. Notes are never included.
@@ -268,6 +269,13 @@ Features — iCal, team grouping, coverage scoped to a team — are in PLAN.md s
 
 ## Change log
 
+- **2026-12-25** — Six fixes, five of them from a full security audit of the code. Version `26fc470c`.
+  - `/u/:email` showed colleagues more than the calendar does: the leave of people who have left, and cancelled bookings. Both are now for admins, and cancelled ones for the person too.
+  - The cross-origin guard compares the scheme as well as the host.
+  - A browser holding a push subscription is registered again when a different person signs in on it, so notifications no longer keep going to the one before.
+  - Ten browsers a person for push; an eleventh replaces the longest silent.
+  - A digest too long for a push (4,096 bytes encrypted) is cut between lines instead of being refused by every push service.
+  - The Monday week-ahead post counted someone with two types of leave as two people.
 - **2026-12-25** — `npm run test:digest`: sending the digest and the Monday week-ahead post, tested from the database to the request that leaves, on the real schema. Pushes are decrypted with the fake browser's own keys and their VAPID signature checked; also when it stays silent, never sending twice, dead and failing browsers, and LINE. No app code changed.
 - **2026-12-25** — An Access token whose signature is not base64url is refused like any other bad token (403, "Not signed in") instead of crashing the check into a 500. It never let anyone in. Found by the new token tests. Version `c08b5773`.
 - **2026-12-24** — `npm run coverage`: the unit, smoke and browser suites on a copy of the code with Istanbul counters in it, added together into `coverage/lcov.info` for SonarCloud. V8's own coverage was tried first; the Workers runtime does not offer it. CI makes the report in a job of its own, beside the ordinary tests rather than instead of them, and away from the job that holds the Sonar token. The test programs are not themselves counted; nor are the scripts that only act on the live Cloudflare account (`ship`, `shield-*`, `cloudflare-api`). The report showed that no local test verified an Access token, so `npm run test:auth` now does, with real RSA keys: signature, algorithm, audience, issuer, expiry, service tokens and key rotation, each refused token being a good one with one thing wrong. No app code changed, so nothing was deployed.

@@ -24,6 +24,8 @@ if (card && bell) {
 	const iosNote = card.querySelector<HTMLElement>('[data-push-ios]')!;
 	const vapidKey = card.querySelector<HTMLElement>('[data-vapid-key]')?.getAttribute('data-vapid-key') ?? '';
 
+	const owner = card.querySelector<HTMLElement>('[data-push-owner]')?.getAttribute('data-push-owner') ?? '';
+
 	/**
 	 * Wording, rendered by the server in the reader's language.
 	 *
@@ -180,12 +182,12 @@ if (card && bell) {
 					userVisibleOnly: true,
 					applicationServerKey: keyBytes(vapidKey) as BufferSource,
 				});
-				if ((await post('/api/v1/push/subscribe', fresh.toJSON())).ok) sub = fresh;
+				if ((await register(fresh)).ok) sub = fresh;
 				else await fresh.unsubscribe();
 			}
 		}
 
-		if (sub) {
+		if (sub && (await isRegistered(sub))) {
 			show(S.on);
 			mark('on', S.on);
 			buttons({ disable: true, test: true });
@@ -198,6 +200,47 @@ if (card && bell) {
 			// someone turned it off here on purpose; that is not to be nagged.
 			nudge(Notification.permission === 'default' ? 'enable' : null);
 		}
+	}
+
+	// Which person this browser's subscription was last registered to, and when.
+	const REGISTERED = 'wnl-push-registered';
+
+	function registeredAs(sub: PushSubscription): string {
+		return [owner, new Date().toISOString().slice(0, 10), sub.endpoint].join(' ');
+	}
+
+	/** Tell the server this browser belongs to whoever is signed in, and remember having done so. */
+	async function register(sub: PushSubscription): Promise<{ ok: boolean; error?: string }> {
+		const saved = await post('/api/v1/push/subscribe', sub.toJSON());
+		if (saved.ok) {
+			try {
+				localStorage.setItem(REGISTERED, registeredAs(sub));
+			} catch {
+				// Storage blocked: it is registered again on the next page.
+			}
+		}
+		return saved;
+	}
+
+	/**
+	 * Whether the server sends this browser the signed-in person's notifications.
+	 *
+	 * The subscription belongs to the browser, not to a person: after somebody
+	 * else signs in here it is still held, and still registered to whoever was
+	 * here before. So it is registered again when the person changes, and once a
+	 * day besides, since the server may have dropped it. When that fails, only a
+	 * browser last known to be this person's is still called on.
+	 */
+	async function isRegistered(sub: PushSubscription): Promise<boolean> {
+		let last = '';
+		try {
+			last = localStorage.getItem(REGISTERED) ?? '';
+		} catch {
+			// Storage blocked: as if never registered.
+		}
+		if (last === registeredAs(sub)) return true;
+		const saved = await register(sub).catch(() => ({ ok: false }));
+		return saved.ok || (last.startsWith(`${owner} `) && last.endsWith(` ${sub.endpoint}`));
 	}
 
 	/**
@@ -262,7 +305,7 @@ if (card && bell) {
 					applicationServerKey: keyBytes(vapidKey) as BufferSource,
 				}));
 
-			const saved = await post('/api/v1/push/subscribe', sub.toJSON());
+			const saved = await register(sub);
 			if (!saved.ok) {
 				// Do not leave a live subscription the server has no record of —
 				// it would be a notification nobody can ever turn off.

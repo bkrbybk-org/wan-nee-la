@@ -9,8 +9,8 @@ import { cleanDisplayName } from '../domain/people.ts';
 import * as db from '../repo/db.ts';
 import type { NotifyChannel, NotifyKind } from '../repo/db.ts';
 import type { Env, LeaveEntry } from '../types.ts';
-import { buildDigest, buildWeekAhead, pushText, weekAway } from './line.ts';
-import { sendPush, type VapidKeys } from './push.ts';
+import { buildDigest, buildWeekAhead, countAway, pushText, weekAway } from './line.ts';
+import { fitPayload, sendPush, type VapidKeys } from './push.ts';
 
 export const GROUP_ID_KEY = 'line_group_id';
 
@@ -213,7 +213,7 @@ async function runPush(
 		return { channel: 'push', status: 'skipped_duplicate' };
 	}
 
-	const payload = JSON.stringify({
+	const payload = fitPayload({
 		title,
 		// The service worker cannot fetch this from behind Access when it wakes,
 		// so the message travels inside the encrypted payload.
@@ -331,7 +331,7 @@ export async function runWeekAhead(
 	if (away.size === 0) return { date, status: 'skipped_empty', people: 0, channels: [] };
 
 	const text = buildWeekAhead(date, to, entries, weekHolidays);
-	const people = away.size;
+	const people = countAway(away);
 	const title = buildWeekTitle(people);
 	if (opts.dryRun) return { date, status: 'dry_run', people, text, title, channels: [] };
 

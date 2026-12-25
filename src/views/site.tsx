@@ -10,13 +10,19 @@
 import { createContext, useContext } from 'hono/jsx';
 import { personColor } from './person.ts';
 
-/** The VAPID public key, or '' when push is not configured — which hides the bell. */
-const PushKeyContext = createContext<string>('');
+export interface PushSetup {
+	/** The VAPID public key, or '' when push is not configured — which hides the bell. */
+	key: string;
+	/** Opaque stand-in for the signed-in person, so a browser can tell when that changes. */
+	owner: string;
+}
 
-export const PushKeyProvider = PushKeyContext.Provider;
+const PushContext = createContext<PushSetup>({ key: '', owner: '' });
 
-export function usePushKey(): string {
-	return useContext(PushKeyContext);
+export const PushProvider = PushContext.Provider;
+
+export function usePush(): PushSetup {
+	return useContext(PushContext);
 }
 
 /**

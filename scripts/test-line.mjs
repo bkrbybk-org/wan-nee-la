@@ -172,6 +172,14 @@ check('week: two bookings by one person are one line', (twice.match(/Mai/g) ?? [
 check('week: and both days are on it', /Mai.*Mon, Thu/.test(twice), twice);
 check('week: counted as one person', twice.includes('1 person away'), twice);
 
+// Two types of leave are two lines, and still one person.
+const mixed = buildWeekAhead(MON, SUN, [
+	entry({ user_email: 'mai@x.com', display_name: 'Mai', start_date: MON, end_date: MON, type_label_en: 'Annual', days_total: 1 }),
+	entry({ user_email: 'mai@x.com', display_name: 'Mai', start_date: '2026-08-20', end_date: '2026-08-20', type_label_en: 'Sick', days_total: 1 }),
+]);
+check('week: two types of leave are two lines', /Mai — Annual/.test(mixed) && /Mai — Sick/.test(mixed), mixed);
+check('week: and one person', mixed.includes('1 person away'), mixed);
+
 // Weekend days inside a range are not reported: nobody is "away" on a Saturday.
 const overWeekend = buildWeekAhead(MON, SUN, [
 	entry({ user_email: 'nok@x.com', display_name: 'Nok', start_date: '2026-08-21', end_date: SUN, days_total: 1 }),

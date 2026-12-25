@@ -211,6 +211,32 @@ export async function encryptPayload(
 	return concat(salt, recordSize, new Uint8Array([asPublicBytes.length]), asPublicBytes, ciphertext);
 }
 
+/** The largest encrypted body every push service has to accept (RFC 8030 §7.2). */
+const MAX_BODY_BYTES = 4096;
+/** What encryption adds: the 86-byte header, the delimiter octet and the 16-byte tag. */
+const MAX_PAYLOAD_BYTES = MAX_BODY_BYTES - 86 - 1 - 16;
+
+/**
+ * A notification as the JSON to send, its text cut to what a push can carry.
+ *
+ * Counted in bytes of the finished JSON, not characters: a Thai letter is three
+ * bytes, and a quote or a line break grows when escaped. Past the limit the push
+ * service refuses the message, so on the busiest day nobody would be told
+ * anything. The cut falls between lines, so no name is left in half.
+ */
+export function fitPayload<T extends { body: string }>(message: T): string {
+	const whole = JSON.stringify(message);
+	if (utf8(whole).length <= MAX_PAYLOAD_BYTES) return whole;
+
+	const lines = message.body.split('\n');
+	let cut = '';
+	do {
+		lines.pop();
+		cut = JSON.stringify({ ...message, body: [...lines, '…'].join('\n') });
+	} while (lines.length > 0 && utf8(cut).length > MAX_PAYLOAD_BYTES);
+	return cut;
+}
+
 // ---------------------------------------------------------------------------
 // VAPID (RFC 8292)
 // ---------------------------------------------------------------------------

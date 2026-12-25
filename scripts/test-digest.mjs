@@ -12,6 +12,7 @@ import { createDecipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { GROUP_ID_KEY, runDigest, runWeekAhead } from '../src/notify/digest.ts';
+import { fitPayload } from '../src/notify/push.ts';
 import { LINE_PUSH_URL } from '../src/notify/line.ts';
 
 let failures = 0;
@@ -386,6 +387,49 @@ for (const [name, reply, error] of [
 	w.sqlite.prepare('INSERT INTO holidays (date, label) VALUES (?, ?)').run(WED, 'Test Day');
 	w.subscribe('nok');
 	eq('week: silent when the only day away is a holiday', [(await runWeekAhead(w.env, MON)).status, sent.length], ['skipped_empty', 0]);
+}
+
+{
+	const w = world({ ...VAPID, ...LINE });
+	w.away('ploy', MON);
+	w.away('ploy', WED, WED, { type: 'sick' });
+	const phone = w.subscribe('nok');
+	const out = await runWeekAhead(w.env, MON);
+	const got = phone.open(sent.find((r) => r.url === phone.endpoint).body);
+	eq('week: two types of leave are one person, in the count, the title and the log', [out.people, got.title, w.log().map((r) => r.people)], [1, 'Away this week · 1 person', [1, 1]]);
+	check('week: and in the message, on a line each', /• Ploy — Annual/.test(got.body) && /• Ploy — Sick/.test(got.body) && got.body.endsWith('1 person away.'), got.body);
+}
+
+// ---------------------------------------------------------------------------
+// More than a push can carry
+// ---------------------------------------------------------------------------
+{
+	const w = world();
+	const crowd = (n) => {
+		for (let i = 0; i < n; i++) {
+			const who = `crowd${i}`;
+			w.sqlite.prepare('INSERT INTO users (email, display_name, is_admin, active, created_at) VALUES (?, ?, 0, 1, ?)').run(`${who}@example.com`, `สมชาย "ชาย" ใจดี ${i}`, '2026-01-01');
+			w.away(who, WED);
+		}
+	};
+	crowd(80);
+	const phone = w.subscribe('nok');
+	const out = await runDigest(w.env, WED);
+	const size = sent[0].body.length;
+	check('large: the whole encrypted body is within what push services accept', size <= 4096, `${size} bytes`);
+	check('large: and most of the room is used', size > 3900, `${size} bytes`);
+	const got = phone.open(sent[0].body);
+	const lines = got.body.split('\n');
+	eq('large: the text ends with a mark that there is more', lines.at(-1), '…');
+	check('large: after a whole line', /^• สมชาย "ชาย" ใจดี \d+ — Annual/.test(lines.at(-2)), lines.at(-2));
+	eq('large: everyone is still counted', [out.people, got.badge], [80, 80]);
+}
+{
+	// The limit itself: one byte more is one too many.
+	const room = 4096 - 86 - 1 - 16;
+	const at = (n) => ({ title: 't', body: 'x'.repeat(n - JSON.stringify({ title: 't', body: '' }).length) });
+	eq('large: a payload that just fits is left alone', fitPayload(at(room)), JSON.stringify(at(room)));
+	eq('large: one byte over is cut', JSON.parse(fitPayload(at(room + 1))).body, '…');
 }
 
 console.log(failures === 0 ? '\nAll digest tests passed.' : `\n${failures} failure(s).`);

@@ -5,7 +5,7 @@
 // stood in for. Every refused token is a good one with one thing wrong, so what
 // refuses it is the check being tested and not some other.
 // Run: npm run test:auth
-import { authenticate, isLoopback } from '../src/auth/access.ts';
+import { authenticate, isLoopback, isOwnOrigin } from '../src/auth/access.ts';
 
 let failures = 0;
 const check = (name, cond, detail) => {
@@ -139,6 +139,22 @@ Date.now = () => hourOn;
 eq('rotation: and not once the cache is an hour old', (await signIn(longLived)).ok, false);
 Date.now = realNow;
 eq('rotation: the new key is picked up', (await signIn(afterRotation)).ok, true);
+
+// --- the cross-origin guard -----------------------------------------------------
+const SITE = 'leave.example.com';
+const VISITOR = '203.0.113.7';
+for (const [name, origin, ip, want] of [
+	['our own page', `https://${SITE}`, VISITOR, true],
+	['our own name over http', `http://${SITE}`, VISITOR, false], // NOSONAR: the address that must be refused
+	['our own name over http, caller unknown', `http://${SITE}`, '', false], // NOSONAR
+	['wrangler dev, on this machine', `http://${SITE}`, '127.0.0.1', true], // NOSONAR
+	['another site', 'https://evil.example', VISITOR, false],
+	['another site, on this machine', 'http://evil.example', '127.0.0.1', false], // NOSONAR
+	['a name that starts like ours', `https://${SITE}.evil.example`, VISITOR, false],
+	['another port', `https://${SITE}:8443`, VISITOR, false],
+	['a scheme that is not the web', `ftp://${SITE}`, '127.0.0.1', false],
+	['an opaque origin', 'null', VISITOR, false],
+]) eq(`origin: ${name} is ${want ? 'accepted' : 'refused'}`, isOwnOrigin(origin, SITE, ip), want);
 
 console.log(failures === 0 ? '\nAll auth tests passed.' : `\n${failures} failure(s).`);
 process.exit(failures === 0 ? 0 : 1);

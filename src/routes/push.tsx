@@ -15,7 +15,8 @@ const app = new Hono<AppEnv>();
  * The subscription is owned by whoever is signed in now. That matters on a
  * shared machine: the browser hands back the same endpoint after a different
  * person signs in, and `saveSubscription` reassigns it rather than leaving
- * someone else's name on it.
+ * someone else's name on it. The page does its part by registering again when
+ * the person changes (`isRegistered` in src/client/push.ts).
  */
 app.post('/api/v1/push/subscribe', async (c) => {
 	const user = userOf(c);
