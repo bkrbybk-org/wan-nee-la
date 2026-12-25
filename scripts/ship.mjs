@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 /**
- * Ship the working tree: local checks, then deploy, then check production.
+ * Ship a commit CI has passed: check that it has, deploy, then check production.
  *
  * The order is the project's release rule. Each stage runs only if the one
  * before it passed, and the first failure stops everything with a non-zero
  * exit — a deploy never follows a red test, and a failed production check is
- * reported as exactly that rather than as a finished release. What comes after
- * (updating the docs, committing, pushing) is left to a person on purpose:
- * this script only proves the code works where it runs.
+ * reported as exactly that rather than as a finished release. What comes before
+ * and after (the branch, its pull request, the docs, moving main) is left to a
+ * person on purpose: this script only proves the code works where it runs.
  *
- *   1. Local   typecheck, lint, unit tests, colour contrast, route smoke tests,
- *              browser tests.
+ *   1. Tested  CI is green on this very commit (scripts/ci-gate.mjs). With
+ *              --local-tests, run the same suites here instead: typecheck, lint,
+ *              unit tests, colour contrast, route smoke tests, browser tests.
  *   2. Deploy  refuse a config that would open the app without Access; refuse
  *              if the live Worker's vars differ from the config file,
  *              since a deploy overwrites them (ISSUES #40); refuse if
@@ -29,7 +30,11 @@
  * Usage:
  *   npm run ship
  *   npm run ship -- --migrate           apply production's pending migrations first
- *   npm run ship -- --local-only        stage 1 alone
+ *   npm run ship -- --local-tests       test here instead of asking CI, and allow
+ *                                       uncommitted changes: for when GitHub is
+ *                                       down, or a security fix that must be live
+ *                                       before it is public
+ *   npm run ship -- --local-only        run the suites here, and deploy nothing
  *   npm run ship -- --check-drift       compare live vars with the config, nothing else
  *   npm run ship -- --accept-var-changes
  *                                       deploy even though vars differ — for a
@@ -46,13 +51,15 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { LegacyError, applyPending, readState, wranglerTarget } from './migrate.mjs';
+import { ciProblems } from './ci-gate.mjs';
 import { fingerprint, recordedFingerprint, UPLOADED_RECORD } from './openapi-shield.mjs';
 import { mainCheckout, NODE, npm, unsafeToDeploy, wrangler } from './tools.mjs';
 
 const CONFIG = 'wrangler.local.jsonc';
 const args = process.argv.slice(2);
-const FLAGS = ['--local-only', '--check-drift', '--accept-var-changes', '--migrate'];
+const FLAGS = ['--local-only', '--local-tests', '--check-drift', '--accept-var-changes', '--migrate'];
 const localOnly = args.includes('--local-only');
+const localTests = localOnly || args.includes('--local-tests');
 const checkDriftOnly = args.includes('--check-drift');
 const acceptVarChanges = args.includes('--accept-var-changes');
 const migrate = args.includes('--migrate');
@@ -173,10 +180,10 @@ if (checkDriftOnly) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Local
+// 1. Tested
 // ---------------------------------------------------------------------------
 
-stage('1/3 local checks');
+stage(localTests ? '1/3 local checks' : '1/3 CI');
 
 // The test scripts import .ts directly, which needs the Node in .nvmrc. An
 // older one fails several commands in with "bad option: --experimental-strip-
@@ -185,15 +192,21 @@ const want = Number(readFileSync('.nvmrc', 'utf8').trim().split('.')[0]);
 const have = Number(process.versions.node.split('.')[0]);
 if (have < want) fail(`Node ${have} is too old: .nvmrc asks for ${want}. Try \`nvm use\`.`);
 
-run(['run', 'typecheck'], 'typecheck');
-run(['run', 'lint'], 'lint');
-run(['test'], 'unit tests');
-// Prints every palette on success; only the exit code and any complaint matter here.
-console.log('\n$ node scripts/palette.mjs > /dev/null');
-if (spawnSync(NODE, ['scripts/palette.mjs'], { stdio: ['ignore', 'ignore', 'inherit'] }).status !== 0) fail('colour contrast failed');
-run(['run', 'test:smoke'], 'smoke tests');
-run(['run', 'test:browser'], 'browser tests');
-console.log('\n✓ local checks passed');
+if (localTests) {
+	run(['run', 'typecheck'], 'typecheck');
+	run(['run', 'lint'], 'lint');
+	run(['test'], 'unit tests');
+	// Prints every palette on success; only the exit code and any complaint matter here.
+	console.log('\n$ node scripts/palette.mjs > /dev/null');
+	if (spawnSync(NODE, ['scripts/palette.mjs'], { stdio: ['ignore', 'ignore', 'inherit'] }).status !== 0) fail('colour contrast failed');
+	run(['run', 'test:smoke'], 'smoke tests');
+	run(['run', 'test:browser'], 'browser tests');
+	console.log('\n✓ local checks passed');
+} else {
+	const problems = await ciProblems();
+	if (problems.length) fail(`CI has not passed what is checked out here:\n  ${problems.join('\n  ')}\nTo test here instead: npm run ship -- --local-tests`);
+	console.log('✓ CI is green on this commit, and the packages here are the ones it tested');
+}
 if (localOnly) process.exit(0);
 
 // ---------------------------------------------------------------------------
@@ -340,4 +353,4 @@ else {
 
 if (problems > 0) fail(`${problems} production check(s) failed — version ${version} is live; roll back with \`npx wrangler rollback\` if it is at fault`);
 if (schemaStale) console.log(`\n⚠ reminder: upload the API Shield schema (fingerprint ${schemaPrint}) — see above.`);
-console.log(`\n✓ shipped ${version}. Next: update the docs, then commit and push.`);
+console.log(`\n✓ shipped ${version}. Next: update the docs on the branch and, once CI passes, move main to it.`);

@@ -1,0 +1,47 @@
+name: API Shield
+
+# Asks the edge, once a day, whether API Shield still stops requests that break
+# the schema. No deploy changes that, but a dashboard edit can: twice on
+# 2026-10-19 one switched enforcement off while everything there looked fine.
+# `npm run ship` asks as well, but only on the day of a release.
+#
+# Anonymous and read-only (see scripts/shield-probe.mjs). The hostname is a
+# secret because this repo's logs are public; the probe prints case names,
+# statuses and Ray IDs, never the address.
+on:
+  schedule:
+    - cron: "41 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: schema enforced at the edge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Probe
+        env:
+          PROBE_HOST: ${{ secrets.PROBE_HOST }}
+        run: |
+          if [ -z "$PROBE_HOST" ]; then
+            echo "::error::PROBE_HOST is not set, so nothing was checked."
+            exit 1
+          fi
+          # Twice, a minute apart, so one dropped connection is not an alarm.
+          node scripts/shield-probe.mjs --host "$PROBE_HOST" && exit 0
+          sleep 60
+          node scripts/shield-probe.mjs --host "$PROBE_HOST" && exit 0
+          echo "::error::API Shield is not stopping every schema violation, or stops a valid request. See the table above."
+          exit 1

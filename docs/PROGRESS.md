@@ -154,7 +154,7 @@ Two consequences worth remembering:
 
 ## Verification
 
-**1,208 automated assertions**, all green. CI runs them, and lint, on every push and pull request.
+**1,228 automated assertions**, all green. CI runs them, and lint, on every pull request, every push to `main` and once a day; `npm run ship` deploys only a commit it has passed.
 
 | Suite | Assertions | Covers |
 | --- | --- | --- |
@@ -167,7 +167,8 @@ Two consequences worth remembering:
 | `test-auth.mjs` | 66 | The development bypass, for a loopback caller only; Access tokens with real RSA keys; the cross-origin guard's host and scheme |
 | `test-repo.mjs` | 17 | Writes that must hold when two people act at once: the first and the last admin, the audit trail against a change that came too late, recounting after a holiday |
 | `test-digest.mjs` | 84 | Sending the daily and week-ahead posts, from the database to the encrypted request, and what fits in one |
-| `test-migrate.mjs` | 38 | The configs `ship` refuses to deploy. Migration tracking: the generated SQL on SQLite, then `migrate.mjs` itself through wrangler — applied twice, a legacy database refused and then baselined |
+| `test-ship.mjs` | 29 | What `ship` refuses to deploy: a commit CI has not passed, packages other than the ones it tested, a config that opens a way round Access |
+| `test-migrate.mjs` | 29 | Migration tracking: the generated SQL on SQLite, then `migrate.mjs` itself through wrangler — applied twice, a legacy database refused and then baselined |
 | `test-i18n.mjs` | 27 | Lookup, placeholders, plurals, and the catalogue's own health |
 | `smoke.mjs` | 578 | The HTTP layer — see below |
 | `test-browser.mjs` | 94 | Nine screenshots compared with per-platform references (the month on a phone, light, dark and in Thai, and a laptop; the booking dialog, My leave and a booking's page on a laptop; the admin People page on both), and axe-core's WCAG 2.1 A/AA rules on nine pages, failing on anything serious — then the calendar's own script in headless Chrome: the phone's day card, tapping and swiping it, what a screen reader is told, the folding Book button, the days-off-by-month chart, the busy-day count, the card staying on screen under both banners, the month swipe, the notification invitation, the entry popup, drag-to-move, remove and undo, booking from an empty day and the button held when the allowance cannot cover it, the narrower weekend columns with the bars still on their days, the phone's folded Upcoming (four days shown, today's hidden group not counted) and its colour key, the phone's Today card, dragging across days to book them, the Thai interface |
@@ -266,10 +267,12 @@ Features — iCal, team grouping, coverage scoped to a team — are in PLAN.md s
 - Undo is a ten-minute offer carried in the flash cookie and trusted for nothing: the route re-authorises and finds the audit row itself. A note is never rebuilt from the audit snapshot, which records only whether one existed.
 - Leave types are retired, not deleted, once anyone has booked them: an inner join would otherwise hide their history. A type's code is fixed once added, because it is the JSON feed's `type`; its labels are free to change.
 - History is kept for a stated period rather than forever or by accident: three years of audit trail, 90 days of notification log.
-- Releases run in one order — local checks, deploy, production checks, then docs, commit and push — and `npm run ship` does the first three. — owner
+- Releases run in one order — branch, CI, deploy, production checks, docs, then `main` — and `npm run ship` does the middle three (2026-12-25; before that, local checks and deploy came before the commit). `-- --local-tests` keeps the old order for a security fix or a GitHub outage. — owner
 - The daily digest runs at 09:00, Mon–Fri, and stays silent on days nobody is away. Its push title is Thai only and names people rather than counting them — a lock screen gives it one line, and the names are the message.
 
 ## Change log
+
+- **2026-12-25** — CI tests a change before it is live, not after. `npm run ship` asks GitHub whether CI passed on the commit being deployed instead of running the suites again, `main` accepts only commits with green checks, the suites also run every morning, and a daily workflow asks the edge whether API Shield still enforces the schema. CI also refuses tracked `.env`, `.dev.vars.*` and key files. No app code changed and nothing was deployed.
 
 - **2026-12-25** — The audit's hardening notes: none was a confirmed hole, all are now closed ([ISSUES.md](ISSUES.md) #51). Version `21033cec`. What people may notice:
   - Saving, or dragging, on a page left open is refused if the booking was changed since, and says so.

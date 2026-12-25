@@ -1,6 +1,15 @@
 name: CI
 
-# Runs on every push to main and every pull request.
+# Runs on every push to main, every pull request, and once a day.
+#
+# `npm run ship` deploys only a commit whose `check`, `hygiene` and `scan` jobs
+# passed here, and `main` accepts nothing else. Both go by the jobs' names
+# (scripts/ci-gate.mjs), so renaming one means changing the branch rule too.
+#
+# The daily run is for what breaks without a commit: a fixture that walks into a
+# holiday or a new year (docs/ISSUES.md #37, #47), or a new advisory. 00:23 UTC is
+# 07:23 in Bangkok, the same date in both. Coverage and Sonar have nothing new
+# to say on it and sit it out.
 #
 # The `check`, `coverage`, `hygiene` and `scan` jobs are local and need no secrets, so they
 # work unchanged on pull requests from forks, which GitHub never gives secrets
@@ -21,6 +30,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 0 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -147,6 +159,12 @@ jobs:
               fail=1
             fi
           done
+          # And by kind, whatever the name: .gitignore stops an accident, not
+          # `git add -f`.
+          while IFS= read -r f; do
+            echo "::error file=$f::$f looks like a secrets file"
+            fail=1
+          done < <(git ls-files -- '.env' '.env.*' '**/.env' '**/.env.*' '**/.dev.vars' '.dev.vars.*' '**/.dev.vars.*' '*.pem' '*.key')
           exit $fail
 
       - name: No credential-shaped strings in tracked files

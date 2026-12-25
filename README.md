@@ -77,11 +77,11 @@ as the main checkout.
 npm run typecheck && npm run lint && npm test
 ```
 
-`npm test` runs eleven suites — date arithmetic, booking rules, the LINE digest,
+`npm test` runs twelve suites — date arithmetic, booking rules, the LINE digest,
 Web Push against RFC 8291's worked example, sending the digest, database writes
 that two people make at once, holiday-list parsing, the leave
 reports behind the HR export, the development sign-in bypass, migration
-tracking, and the string catalogue's own health — then checks that `public/openapi.yaml` accounts
+tracking, what `ship` refuses, and the string catalogue's own health — then checks that `public/openapi.yaml` accounts
 for every route, that the committed `public/openapi.json` still matches it
 (`npm run build:spec` regenerates it), and that the API Shield copy still
 builds from it.
@@ -104,7 +104,7 @@ entry popup, dragging a booking to another day, removing one and undoing it,
 booking from an empty day, and the Thai interface. No Playwright or Puppeteer:
 Node's own WebSocket talks to Chrome. Chrome is found at `$CHROME_PATH`, the
 macOS install location, or on `PATH`; with none the run fails rather than
-passing on nothing. CI runs it, and so does `npm run ship`.
+passing on nothing. CI runs it.
 `BROWSER_SHOTS=<dir> npm run test:browser` also saves screenshots of the phone
 calendar, in English and in Thai.
 
@@ -126,7 +126,7 @@ makes can be deployed.
 pair the stylesheet paints against WCAG AA, and fails if the values in
 `public/app.css` are not the ones it generates. CI runs it.
 
-CI runs the same checks on every push and pull request, plus a client and Worker build, and asserts that no local-only file or credential-shaped string has been committed. It needs no secrets, so it also runs on pull requests from forks.
+CI runs the same checks on every pull request, on every push to `main` and once a day, plus a client and Worker build, and asserts that no local-only file or credential-shaped string has been committed. It needs no secrets, so it also runs on pull requests from forks.
 
 To fire the scheduled handler by hand against `npm run dev`:
 
@@ -143,13 +143,23 @@ so rather than sending — which is the expected result, not a failure.
 npm run db:init:remote && npm run db:seed:remote && npm run deploy
 ```
 
-That is the first deploy. After it, ship with:
+That is the first deploy. After it, CI tests a change before it is live, and
+`main` accepts only commits CI has passed:
+
+1. Commit on a branch, push it and open a pull request.
+2. When CI is green, ship that commit from the same checkout with the command below.
+3. Commit the docs on the branch, push, and wait for CI again.
+4. Move `main` to it with `git push origin HEAD:main`, which also closes the pull
+   request as merged. Not the merge button's squash or rebase: those make a new
+   commit, one that was neither tested nor shipped.
 
 ```bash
 npm run ship
 ```
 
-which runs every local check, refuses a config that would open the app without
+It asks GitHub whether CI passed on exactly the commit checked out here, with
+nothing uncommitted, nothing on `main` missing from it, and the same packages
+installed. It refuses a config that would open the app without
 Access, deploys, then checks
 production — the new version is the one serving, Access still fronts `/health`
 and `/`, production D1 answers a read, and API Shield still blocks every
@@ -161,6 +171,13 @@ pending one until told to apply it. Read the file first, then:
 
 ```bash
 npm run ship -- --migrate
+```
+
+When GitHub is down, or for a security fix that must be live before anyone can
+read it, test here instead. This allows uncommitted changes:
+
+```bash
+npm run ship -- --local-tests
 ```
 
 `npm run db:status:remote` lists what production has had and what is pending.
@@ -374,6 +391,12 @@ Nothing it sends can change data. Compliant requests should get Access's 302;
 with a blocking rule in place, breaking ones get a 403 from the edge instead.
 On Log, both look the same from outside — look the Ray IDs up in Security →
 Analytics.
+
+### Checked daily
+
+`.github/workflows/shield.yml` runs the probe every morning, because a dashboard
+edit can switch enforcement off without a deploy. It needs the app's hostname in
+the `PROBE_HOST` secret, and fails if that is missing.
 
 ## Dependency updates
 
