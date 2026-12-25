@@ -654,3 +654,37 @@ From the same audit, all fixed 2026-12-25 in version `26fc470c`:
 - **A shared browser kept notifying the person before.** The browser's subscription outlives a change of person, the bell read "on" from the browser alone, and only pressing "Turn on" would have moved the row. The page now registers it again when the person changes.
 - **No limit on subscriptions.** Anyone signed in could add rows without end, each a request at 09:00. Ten a person now.
 - **A long digest would have reached nobody.** The text was limited to 4,900 characters for LINE, but a push carries 4,096 bytes and a Thai letter is three. It would have taken several dozen people away on one day, so it never happened. It is now cut to fit.
+
+---
+
+## #51 — Hardening from the December audit `resolved`
+
+Things the audit of 2026-12-25 noted without calling any of them a vulnerability. All fixed the same day, version `21033cec`.
+
+**Data**
+
+- **A page left open could undo a later change.** The edit form and a drag sent back everything they were loaded with, so a note made private in one tab could be shared again from another. Both now say which version of the booking they show, and are refused if it has changed. A drag no longer sends the note.
+- **An old person form could let someone back in.** Saving an allowance also wrote role and status as they were when the page was opened. Now only what was changed is written.
+- **Two people at once.** The last-admin rule, the first-admin rule and the audit trail's "this happened" are now conditions inside the SQL statement, not a check made a moment before it. Recounting after a holiday import writes only the day count.
+- **Undoing a removal** kept the old day count even if a holiday had been added since.
+
+**Notifications**
+
+- Someone deactivated was still told about changes to their own bookings.
+- A failure in the daily post also skipped Monday's. A push service that never answered could hold up the rest: it now has 10 seconds, LINE 30.
+- The log line for a digest held up to three names, in the title.
+- Removing someone from Access does not stop their notifications; deactivating them in the app does. The README now has both steps, under "When someone leaves".
+
+**HTTP**
+
+- JSON answers are `private, no-store`, as pages were.
+- `safePath` accepted a tab, which browsers drop from a URL, so `/<tab>/evil.example` would have left the site. No way for one person to feed that to another was found.
+- `/u/%25`, and `by-date` up to 9999-12-31, answered 500.
+- The message cookie is `__Host-wnl_flash`, which a sibling domain cannot set.
+
+**Delivery**
+
+- `.gitignore` covers `.env`, `.dev.vars.*` and key files.
+- `npm run ship` refuses a config with `workers_dev` or `preview_urls` not set to `false`, or with `DEV_AUTH_BYPASS` on.
+- The uptime workflow drops curl's own error text, which names the host in a public log, and prints its exit code instead.
+- `allowScripts` names the installed workerd.

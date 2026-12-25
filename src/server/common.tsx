@@ -262,12 +262,14 @@ export function isEmail(raw: string): boolean {
 /**
  * A client-supplied redirect target, accepted only when it is a plain
  * same-origin path. A bare `/` prefix is not enough: `//evil.example` is
- * protocol-relative and would leave the site, which is an open redirect.
+ * protocol-relative and would leave the site, which is an open redirect. Nor may
+ * it hold a control character: a browser drops a tab or a line break from a URL,
+ * so `/<tab>/evil.example` is the same thing in disguise.
  */
 export function safePath(raw: unknown): string | null {
 	const value = typeof raw === 'string' ? raw.trim() : '';
 	if (!value.startsWith('/') || value.startsWith('//')) return null;
-	if (value.includes('\\') || value.includes('\n') || value.includes('\r')) return null;
+	if (/[\\\p{Cc}]/u.test(value)) return null;
 	return value.slice(0, 200);
 }
 

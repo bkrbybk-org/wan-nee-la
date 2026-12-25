@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { addDays, countLeaveDays, daysBetween, firstOfMonth, lastOfMonth, MAX_RANGE_DAYS, shortDate } from '../domain/dates.ts';
+import { countLeaveDays, daysBetween, eachDate, firstOfMonth, lastOfMonth, MAX_RANGE_DAYS, shortDate } from '../domain/dates.ts';
 import { byDate, computeBalances, parseBooking, halfOn, round, visibleNote } from '../domain/leave.ts';
 import { toLang, type Lang, type Message } from '../i18n/strings.ts';
 import * as db from '../repo/db.ts';
@@ -95,7 +95,7 @@ app.get('/api/v1/leave/by-date', async (c) => {
 	const byDay = byDate(entries, holidays);
 
 	const data = [];
-	for (let date = from; date <= to; date = addDays(date, 1)) {
+	for (const date of eachDate(from, to)) {
 		const onThatDay = byDay.get(date);
 		if (!onThatDay) continue;
 		data.push({

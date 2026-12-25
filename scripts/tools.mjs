@@ -54,6 +54,20 @@ export function mainCheckout(dir = '.') {
 	}
 }
 
+/**
+ * What in a wrangler config would put the app on the internet without Access in
+ * front of it, as sentences; empty when it is safe to deploy. Both addresses
+ * must be switched off in so many words, not left to wrangler's defaults.
+ */
+export function unsafeToDeploy(config) {
+	const problems = [];
+	for (const key of ['workers_dev', 'preview_urls']) {
+		if (config[key] !== false) problems.push(`"${key}" must be false: Access does not cover a workers.dev address`);
+	}
+	if (String(config.vars?.DEV_AUTH_BYPASS ?? '0') !== '0') problems.push('DEV_AUTH_BYPASS must be "0": it skips sign-in');
+	return problems;
+}
+
 /** The first of these programs found in PATH, as a full path. */
 export function findProgram(names) {
 	for (const name of names) {

@@ -8,7 +8,7 @@ Updated: 2026-12-25
 
 ## Status
 
-Deployed and serving. Version `65b45fb3-7cb6-4340-a70b-abaa20467922`, deployed 2026-12-25 with `npm run ship`, D1 `<database-id>` in APAC, behind Cloudflare Access on `<hostname>`. Production checks passed: the new version serves all traffic, `/health` and `/` both 302 to Access, production D1 answers, all twelve migrations are applied, and `shield:probe` stops all 17 violating requests at the edge (run again 2026-12-25, with no var drift).
+Deployed and serving. Version `21033cec-6bc1-4991-8932-8f2f4c74af45`, deployed 2026-12-25 with `npm run ship`, D1 `<database-id>` in APAC, behind Cloudflare Access on `<hostname>`. Production checks passed: the new version serves all traffic, `/health` and `/` both 302 to Access, production D1 answers, all twelve migrations are applied, and `shield:probe` stops all 17 violating requests at the edge (run again 2026-12-25, with no var drift).
 
 **In real use.** Twelve active users, 37 confirmed bookings, 32 holidays (21 of them 2027's), four leave types, 68 rows in the audit trail (read 2026-12-24). That changes what matters here: the shared surfaces now have a real audience, so note visibility, the audit trail and the privacy rules on `/u/:email` are load-bearing rather than theoretical.
 
@@ -154,7 +154,7 @@ Two consequences worth remembering:
 
 ## Verification
 
-**1,160 automated assertions**, all green. CI runs them, and lint, on every push and pull request.
+**1,208 automated assertions**, all green. CI runs them, and lint, on every push and pull request.
 
 | Suite | Assertions | Covers |
 | --- | --- | --- |
@@ -165,11 +165,12 @@ Two consequences worth remembering:
 | `test-holidays.mjs` | 45 | Parsing a pasted holiday list, and its bounds; what an import would change; the reminder to enter next year's |
 | `test-report.mjs` | 30 | Leave counted over a span — cut to it, halves where they fall — per person and per month; the CSV writer and its formula guard; unused leave for the year end |
 | `test-auth.mjs` | 66 | The development bypass, for a loopback caller only; Access tokens with real RSA keys; the cross-origin guard's host and scheme |
-| `test-digest.mjs` | 81 | Sending the daily and week-ahead posts, from the database to the encrypted request, and what fits in one |
-| `test-migrate.mjs` | 29 | Migration tracking: the generated SQL on SQLite, then `migrate.mjs` itself through wrangler — applied twice, a legacy database refused and then baselined |
+| `test-repo.mjs` | 17 | Writes that must hold when two people act at once: the first and the last admin, the audit trail against a change that came too late, recounting after a holiday |
+| `test-digest.mjs` | 84 | Sending the daily and week-ahead posts, from the database to the encrypted request, and what fits in one |
+| `test-migrate.mjs` | 38 | The configs `ship` refuses to deploy. Migration tracking: the generated SQL on SQLite, then `migrate.mjs` itself through wrangler — applied twice, a legacy database refused and then baselined |
 | `test-i18n.mjs` | 27 | Lookup, placeholders, plurals, and the catalogue's own health |
-| `smoke.mjs` | 560 | The HTTP layer — see below |
-| `test-browser.mjs` | 93 | Nine screenshots compared with per-platform references (the month on a phone, light, dark and in Thai, and a laptop; the booking dialog, My leave and a booking's page on a laptop; the admin People page on both), and axe-core's WCAG 2.1 A/AA rules on nine pages, failing on anything serious — then the calendar's own script in headless Chrome: the phone's day card, tapping and swiping it, what a screen reader is told, the folding Book button, the days-off-by-month chart, the busy-day count, the card staying on screen under both banners, the month swipe, the notification invitation, the entry popup, drag-to-move, remove and undo, booking from an empty day and the button held when the allowance cannot cover it, the narrower weekend columns with the bars still on their days, the phone's folded Upcoming (four days shown, today's hidden group not counted) and its colour key, the phone's Today card, dragging across days to book them, the Thai interface |
+| `smoke.mjs` | 578 | The HTTP layer — see below |
+| `test-browser.mjs` | 94 | Nine screenshots compared with per-platform references (the month on a phone, light, dark and in Thai, and a laptop; the booking dialog, My leave and a booking's page on a laptop; the admin People page on both), and axe-core's WCAG 2.1 A/AA rules on nine pages, failing on anything serious — then the calendar's own script in headless Chrome: the phone's day card, tapping and swiping it, what a screen reader is told, the folding Book button, the days-off-by-month chart, the busy-day count, the card staying on screen under both banners, the month swipe, the notification invitation, the entry popup, drag-to-move, remove and undo, booking from an empty day and the button held when the allowance cannot cover it, the narrower weekend columns with the bars still on their days, the phone's folded Upcoming (four days shown, today's hidden group not counted) and its colour key, the phone's Today card, dragging across days to book them, the Thai interface |
 | `check-openapi.mjs` | — | Each of the 44 routes is either documented in `openapi.yaml` or deliberately listed as not, and the API Shield 3.0.3 copy still builds from it, and its validation fingerprint moves only when validation does |
 
 The smoke suite boots a real worker against a scratch database and exercises what pure functions cannot reach: the CSRF guard, ownership checks on edit and cancel, booking rules over real requests, the open-redirect guards on `returnTo` **and on the `Referer` header**, note visibility across two identities, the audit trail's contents, the security headers, digest decisions, the webhook signature, push subscription ownership, admin authorisation, undo and its re-validation, next-year and cross-year quota, a LINE channel switched off by its flag, adding, retiring and deleting leave types, and history pruning through the real scheduled handler, the audit trail's filter and pages, the admin's notifications column, and an unhandled error — a table renamed under the running server — answering in the app's own shapes and logged by route pattern, never by path.
@@ -270,6 +271,10 @@ Features — iCal, team grouping, coverage scoped to a team — are in PLAN.md s
 
 ## Change log
 
+- **2026-12-25** — The audit's hardening notes: none was a confirmed hole, all are now closed ([ISSUES.md](ISSUES.md) #51). Version `21033cec`. What people may notice:
+  - Saving, or dragging, on a page left open is refused if the booking was changed since, and says so.
+  - Undoing a removal charges the booking for the days it costs now, if a holiday was added in between.
+  - Someone who has left is no longer told about changes to their own bookings.
 - **2026-12-25** — LINE's `X-Line-Retry-Key` is a UUID, as its documentation asks; it was `wnl-daily-<date>`. Still the same for the same kind, day and group, so LINE can recognise a repeat, except on a forced resend, which gets a new one because LINE refuses a key it has seen in the last 24 hours. Not tried against LINE itself, which stays off. Version `65b45fb3`.
 - **2026-12-25** — The LINE webhook, the audit's last two leads. LINE itself stays off. Version `0cbd67cb`.
   - The group is captured once: an event from another group no longer moves the digest there. A group pinned in `LINE_GROUP_ID` now wins over a captured one, where it was the other way round. Changing groups is **Forget this group** on `/admin/notifications`.

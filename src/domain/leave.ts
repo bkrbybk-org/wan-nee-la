@@ -8,7 +8,7 @@
  */
 
 import { addDays, countLeaveDays, daysBetween, isValidDate, isWeekend, rangesOverlap, type Half } from './dates.ts';
-import type { Balance, LeaveEntry, LeaveType, Quota } from '../types.ts';
+import type { Balance, LeaveEntry, LeaveRequest, LeaveType, Quota } from '../types.ts';
 import { msg, type Message, type StringKey } from '../i18n/strings.ts';
 
 export const HALVES: readonly Half[] = ['full', 'am', 'pm'];
@@ -136,6 +136,24 @@ export function parseBooking(form: Record<string, unknown>): BookingInput | { er
 	const notePrivate = String(form.noteVisibility ?? '') !== 'shared';
 
 	return { leaveTypeId, startDate, endDate, startHalf, endHalf, note, notePrivate };
+}
+
+/**
+ * A short fingerprint of a booking as a page showed it.
+ *
+ * The edit form and a drag both send back everything they were loaded with, so
+ * a page left open could undo a change made since — sharing a note that had
+ * just been made private, for one. They send this too, and an edit whose
+ * fingerprint no longer matches the booking is refused.
+ *
+ * It only tells two versions of one booking apart; it is not a secret, and only
+ * goes to people who may edit the booking. FNV-1a, 32 bits.
+ */
+export function bookingVersion(row: LeaveRequest): string {
+	const seen = JSON.stringify([row.leave_type_id, row.start_date, row.end_date, row.start_half, row.end_half, row.note ?? '', row.note_private ? 1 : 0]);
+	let h = 0x811c9dc5;
+	for (let i = 0; i < seen.length; i++) h = Math.imul(h ^ seen.charCodeAt(i), 0x01000193);
+	return (h >>> 0).toString(36);
 }
 
 /**

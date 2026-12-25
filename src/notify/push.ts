@@ -308,6 +308,9 @@ export async function vapidAuthorization(endpoint: string, keys: VapidKeys, nowM
 // Sending
 // ---------------------------------------------------------------------------
 
+/** How long a push service has to answer. One that hangs must not hold up the rest of the run. */
+const PUSH_TIMEOUT_MS = 10_000;
+
 /**
  * Deliver one message.
  *
@@ -336,6 +339,7 @@ export async function sendPush(
 				Urgency: 'normal',
 			},
 			body: body as BodyInit,
+			signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
 		});
 
 		if (res.ok) return { endpoint: sub.endpoint, ok: true, gone: false, status: res.status };

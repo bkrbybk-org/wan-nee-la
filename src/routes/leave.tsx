@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { bangkokNow, isValidDate } from '../domain/dates.ts';
-import { allottedFor, fieldForError, parseBooking, parseHalf, round, validateBooking, type BookingInput } from '../domain/leave.ts';
+import { allottedFor, bookingVersion, fieldForError, parseBooking, parseHalf, round, validateBooking, type BookingInput } from '../domain/leave.ts';
 import { toLang } from '../i18n/strings.ts';
 import * as db from '../repo/db.ts';
 import { EditPage } from '../views/edit.tsx';
@@ -248,6 +248,20 @@ app.post('/api/v1/leave/:id/edit', async (c) => {
 	const returnTo = safePath(form.returnTo);
 	const back = returnTo ?? `/leave/${id}/edit`;
 	const done = returnTo ?? '/me';
+
+	// The booking changed after this page was loaded. Everything the page sent
+	// is then suspect, not only the field that was touched, so none of it is
+	// kept: the reader is shown the booking as it is now.
+	if (typeof form.version === 'string' && form.version !== bookingVersion(owned.row)) {
+		return redirectWithFlash(back, 'err', say(c, 'flash.changedSince'));
+	}
+
+	// No note at all, as opposed to an empty one, leaves the note alone. A drag
+	// only moves a booking, so it sends none.
+	if (form.note === undefined) {
+		form.note = owned.row.note ?? '';
+		form.noteVisibility = owned.row.note_private ? '' : 'shared';
+	}
 	const parsed = parseBooking(form as Record<string, unknown>);
 	if ('error' in parsed) {
 		return redirectWithFlash(back, 'err', sayMessage(c, parsed.error), { field: fieldForError(parsed.error) });
@@ -335,7 +349,7 @@ const UNDO_WINDOW_MS = 10 * 60 * 1000;
  *    trail deliberately does not carry.
  *  - An edit replaced values. Those come back from the snapshot — but the note
  *    is restored from the row rather than the snapshot, for the same reason.
- *    A drag-to-move resends the note unchanged, so leaving it alone is right.
+ *    A drag-to-move never touches the note, so leaving it alone is right.
  *
  * Both re-run the booking rules first. Time passes between a change and its
  * undo, and quota can be spent or the dates taken in between; an undo that
@@ -389,7 +403,7 @@ app.post('/api/v1/leave/:id/undo', async (c) => {
 
 	const actor = userOf(c).email;
 	if (last.action === 'cancelled') {
-		const done = await db.restoreLeave(c.env.DB, id, actor);
+		const done = await db.restoreLeave(c.env.DB, id, check.days, actor);
 		if (done) notifyOwner(c, 'restored', row, check.type);
 		return done
 			? redirectWithFlash(back, 'ok', say(c, 'flash.restored'))

@@ -19,10 +19,11 @@
     "db:seed:remote": "wrangler d1 execute wan-nee-la --remote --file=migrations/0002_seed.sql",
     "test:dates": "node --experimental-strip-types scripts/test-dates.mjs",
     "test:leave": "node --experimental-strip-types scripts/test-leave.mjs",
-    "test": "npm run test:dates && npm run test:leave && npm run test:line && npm run test:push && npm run test:digest && npm run test:holidays && npm run test:report && npm run test:auth && npm run test:migrate && npm run test:i18n && npm run test:openapi",
+    "test": "npm run test:dates && npm run test:leave && npm run test:line && npm run test:push && npm run test:digest && npm run test:repo && npm run test:holidays && npm run test:report && npm run test:auth && npm run test:migrate && npm run test:i18n && npm run test:openapi",
     "test:line": "node --experimental-strip-types scripts/test-line.mjs",
     "test:push": "node --experimental-strip-types scripts/test-push.mjs",
     "test:digest": "node --experimental-strip-types scripts/test-digest.mjs",
+    "test:repo": "node --experimental-strip-types scripts/test-repo.mjs",
     "test:holidays": "node --experimental-strip-types scripts/test-holidays.mjs",
     "test:report": "node --experimental-strip-types scripts/test-report.mjs",
     "test:migrate": "node scripts/test-migrate.mjs",
@@ -68,6 +69,6 @@
   },
   "allowScripts": {
     "esbuild@0.28.2": true,
-    "workerd@1.20260811.1": true
+    "workerd@1.20261217.1": true
   }
 }

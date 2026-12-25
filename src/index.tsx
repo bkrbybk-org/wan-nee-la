@@ -90,6 +90,8 @@ app.use('*', async (c, next) => {
 		headers.set('Content-Security-Policy', await contentSecurityPolicy());
 		headers.set('Cache-Control', 'private, no-store');
 	}
+	// The feeds carry notes, addresses and balances: no copy is kept of them either.
+	if ((headers.get('Content-Type') ?? '').includes('application/json')) headers.set('Cache-Control', 'private, no-store');
 });
 
 /**
@@ -296,23 +298,18 @@ export default {
 	 * which /admin surfaces.
 	 */
 	async scheduled(_event: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
-		try {
-			const outcome = await runDigest(env);
-			console.log(JSON.stringify({ job: 'daily-leave-digest', ...outcome, text: undefined }));
-
-			// Mondays carry a second post. It claims its own row, so neither can
-			// suppress the other, and it decides for itself whether today is a
-			// Monday worth posting about.
-			const week = await runWeekAhead(env);
-			console.log(JSON.stringify({ job: 'week-ahead-digest', ...week, text: undefined }));
-		} catch (err) {
-			console.log(
-				JSON.stringify({
-					job: 'daily-leave-digest',
-					status: 'error',
-					error: err instanceof Error ? err.message : String(err),
-				}),
-			);
+		// Mondays carry a second post. It claims its own row and has its own try,
+		// so neither can suppress the other, and it decides for itself whether
+		// today is a Monday worth posting about.
+		//
+		// The message is not logged, nor its title: both name who is away.
+		for (const [job, run] of [['daily-leave-digest', runDigest], ['week-ahead-digest', runWeekAhead]] as const) {
+			try {
+				const outcome = await run(env);
+				console.log(JSON.stringify({ job, ...outcome, text: undefined, title: undefined }));
+			} catch (err) {
+				console.log(JSON.stringify({ job, status: 'error', error: err instanceof Error ? err.message : String(err) }));
+			}
 		}
 
 		// Once a year, in November: who still has annual leave unbooked. Claimed

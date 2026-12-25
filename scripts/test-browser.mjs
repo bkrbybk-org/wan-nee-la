@@ -206,6 +206,7 @@ async function main() {
 	// an id of that shape, so a made-up one would quietly lose it.
 	const DRAG_ID = randomUUID();
 	book(DRAG_ID, ADMIN, tue, tue);
+	sqlite.prepare("UPDATE leave_requests SET note = 'back on Friday', note_private = 0 WHERE id = ?").run(DRAG_ID);
 
 	// March 2030 for the screenshots: a month no other fixture touches, with
 	// no holidays and no today in it, so it renders the same on any date. A
@@ -564,6 +565,12 @@ async function main() {
 	}
 	const after = moved === thu ? '' : await evaluate("location.href + ' | ' + (document.querySelector('.banner.error')?.innerText ?? 'no error banner')").catch((e) => e.message);
 	check('drag: a bar dropped on Thursday moves the booking there', moved === thu, `start ${moved}, page ${after}, seen ${seen}`);
+
+	eq(
+		'drag: and leaves its shared note as it was',
+		Object.values(sqlite.prepare('SELECT note, note_private FROM leave_requests WHERE id = ?').get(DRAG_ID)).join(),
+		'back on Friday,0',
+	);
 
 	// --- remove, then undo -----------------------------------------------------
 	await open(`/?y=${y}&m=${m}`);

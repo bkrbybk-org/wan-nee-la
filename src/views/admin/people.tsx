@@ -238,6 +238,10 @@ function PersonBody({ subject, year, types, quotas, pushCount }: PersonProps) {
 					))}
 				</div>
 				<h3 class="sub">{t('admin.roleStatus')}</h3>
+				{/* How the two boxes were when this page was made, so that saving an
+				    allowance later does not also put them back. */}
+				<input type="hidden" name="wasAdmin" value={subject.is_admin ? '1' : '0'} />
+				<input type="hidden" name="wasActive" value={subject.active ? '1' : '0'} />
 				<label class="checkline">
 					<input type="checkbox" name="isAdmin" value="1" checked={!!subject.is_admin} /> {t('admin.isAdmin')}
 				</label>

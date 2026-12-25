@@ -25,6 +25,9 @@
 	// hostname only, so a workers.dev route would be an unauthenticated bypass to
 	// every employee's leave data.
 	"workers_dev": false,
+	// Nor preview URLs, which are workers.dev addresses for a single version.
+	// `npm run ship` refuses to deploy unless both are off.
+	"preview_urls": false,
 	"routes": [
 		{
 			// The hostname staff will use. Its zone must be in the same account.

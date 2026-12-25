@@ -578,6 +578,26 @@ async function main() {
 	});
 	eq('shortening credits its own days back', flashOf(res)?.message, 'Updated to 3 days of annual leave.');
 
+	// --- a page left open does not undo a later change ------------------------
+	{
+		const row = () => d1Rows(`SELECT start_date AS s, note AS n, note_private AS p FROM leave_requests WHERE id = '${bookingId}'`)[0];
+		const versionNow = async () => /name="version" value="([0-9a-z]+)"/.exec(await (await fetch(`${BASE}/leave/${bookingId}/edit`)).text())?.[1];
+		const same = { leaveTypeId: '1', startDate: MON, endDate: addDays(MON, 2) };
+		await post(`/api/v1/leave/${bookingId}/edit`, { ...same, note: 'smoke-private-note', noteVisibility: 'shared' });
+		const old = await versionNow();
+		check('stale page: the edit form says which version it holds', Boolean(old), 'no version field');
+		res = await post(`/api/v1/leave/${bookingId}/edit`, { ...same, note: 'smoke-private-note', version: old });
+		eq('stale page: the note is made private in one tab', [flashOf(res)?.kind, row().p].join(), 'ok,1');
+		res = await post(`/api/v1/leave/${bookingId}/edit`, { ...same, note: 'smoke-private-note', noteVisibility: 'shared', version: old });
+		check('stale page: saving the other tab is refused, and says why', /changed after you opened/.test(flashOf(res)?.message ?? ''), flashOf(res)?.message);
+		eq('stale page: the note is still private', row().p, 1);
+		eq('stale page: and none of what it held comes back', flashOf(res)?.draft, null);
+		res = await post(`/api/v1/leave/${bookingId}/edit`, { ...same, version: old, returnTo: '/' });
+		eq('stale page: a drag from one is refused too', flashOf(res)?.kind, 'err');
+		res = await post(`/api/v1/leave/${bookingId}/edit`, { ...same, version: await versionNow(), returnTo: '/' });
+		eq('drag: sends no note, and the note and its privacy stay', [flashOf(res)?.kind, row().n, row().p].join(), 'ok,smoke-private-note,1');
+	}
+
 	// --- security headers ---------------------------------------------------
 	{
 		const headers = (await fetch(`${BASE}/me`)).headers;
@@ -586,6 +606,7 @@ async function main() {
 		check('CSP allows the inline theme script by hash only', /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'/.test(csp), csp);
 		check('CSP forbids framing', csp.includes("frame-ancestors 'none'"), csp);
 		eq('HTML is not stored by shared caches', headers.get('cache-control'), 'private, no-store');
+		eq('nor is a JSON feed', (await fetch(`${BASE}/api/v1/leave`)).headers.get('cache-control'), 'private, no-store');
 		eq('MIME sniffing off', headers.get('x-content-type-options'), 'nosniff');
 		// `same-origin`, not `no-referrer`: the app reads its own Referer to send
 		// people back where they came from.
@@ -609,12 +630,12 @@ async function main() {
 	eq('an ordinary same-origin referrer is honoured', res.headers.get('location'), '/?y=2026&m=9');
 
 	// --- open redirect ------------------------------------------------------
-	for (const evil of ['//evil.example', 'https://evil.example', '/\\evil.example']) {
+	for (const evil of ['//evil.example', 'https://evil.example', '/\\evil.example', '/\t/evil.example']) {
 		res = await post(`/api/v1/leave/${bookingId}/edit`, {
 			leaveTypeId: '1', startDate: MON, endDate: addDays(MON, 2), note: 'Trip', returnTo: evil,
 		});
 		const loc = res.headers.get('location') ?? '';
-		check(`returnTo rejects ${evil}`, loc === '/me' || loc.startsWith('/me'), `Location: ${loc}`);
+		check(`returnTo rejects ${JSON.stringify(evil)}`, loc === '/me' || loc.startsWith('/me'), `Location: ${loc}`);
 	}
 	res = await post(`/api/v1/leave/${bookingId}/edit`, {
 		leaveTypeId: '1', startDate: MON, endDate: addDays(MON, 2), note: 'Trip', returnTo: '/?y=2026&m=9',
@@ -846,6 +867,12 @@ async function main() {
 	eq('feed: a range over a year is refused too', tooLong.status, 400);
 	check('feed: and says how long is allowed', /366/.test((await tooLong.json()).error?.message ?? ''), 'no limit in the message');
 	eq('by-date: a range over a year refused', (await fetch(`${BASE}/api/v1/leave/by-date?from=2030-01-01&to=2031-06-01`)).status, 400);
+
+	{
+		const end = await fetch(`${BASE}/api/v1/leave/by-date?from=9999-12-30&to=9999-12-31`);
+		eq('by date: the last day there is, is not an error', [end.status, (await end.json()).data?.length].join(), '200,0');
+		eq('person page: an address of one percent sign is a 404, not an error', (await fetch(`${BASE}/u/%25`)).status, 404);
+	}
 
 	// --- coverage warning ---------------------------------------------------
 	let preview = await (await fetch(`${BASE}/api/v1/leave/preview?leaveTypeId=1&start=${MON}&end=${MON}`)).json();
@@ -1392,6 +1419,20 @@ async function main() {
 	eq('and the end date is back', (await feed(undoStart, addDays(undoStart, 1))).entries[0]?.end, undoStart);
 	eq('the note survived the revert', (await feed(undoStart, undoStart)).entries[0]?.note, 'smoke-undo-note');
 
+	// Cancelled before a holiday was entered, restored after it: charged for the
+	// days it costs now.
+	{
+		const from = clearFutureMonday(33);
+		await post('/api/v1/leave', { leaveTypeId: '2', startDate: from, endDate: addDays(from, 2) });
+		const { id, days } = (await feed(from, from)).entries[0];
+		await post(`/api/v1/leave/${id}/cancel`);
+		d1(`INSERT INTO holidays (date, label) VALUES ('${addDays(from, 1)}', 'Smoke Late Holiday')`);
+		res = await post(`/api/v1/leave/${id}/undo`);
+		eq('undo: a restored booking is not charged for a holiday added since', [days, flashOf(res)?.kind, (await feed(from, from)).entries[0]?.days].join(), '3,ok,2');
+		d1(`DELETE FROM holidays WHERE label = 'Smoke Late Holiday'`);
+		await post(`/api/v1/leave/${id}/cancel`);
+	}
+
 	// Undo re-runs the booking rules. Cancel, book the freed day with something
 	// else, then try to undo: the restore would now overlap and must be refused.
 	await post(`/api/v1/leave/${undoId}/cancel`);
@@ -1535,6 +1576,20 @@ async function main() {
 	d1(`UPDATE users SET active = 0 WHERE email = '${OTHER}'`);
 	far = (await feed(addDays(MON, 35), addDays(MON, 35))).entries;
 	eq('a deactivated user drops off the shared calendar', far.length, 0);
+
+	// A form opened before that, saved now for an allowance.
+	{
+		const url = `/admin/people/${encodeURIComponent(OTHER)}`;
+		check('person save: the form says how it was loaded', (await (await fetch(`${BASE}${url}`)).text()).includes('name="wasActive" value="0"'), 'no wasActive');
+		const active = () => d1Rows(`SELECT active FROM users WHERE email = '${OTHER}'`)[0]?.active;
+		res = await post(url, { year: '2027', active: '1', wasActive: '1', wasAdmin: '0', q_1: '11' });
+		eq('person save: an old form does not let someone back in', [flashOf(res)?.kind, active()].join(), 'ok,0');
+		eq('person save: though its allowance is saved', d1Rows(`SELECT days_allotted AS d FROM quotas WHERE user_email = '${OTHER}' AND year = 2027 AND leave_type_id = 1`)[0]?.d, 11);
+		await post(url, { year: '2027', active: '1', wasActive: '0', wasAdmin: '0' });
+		eq('person save: ticking the box does', active(), 1);
+		await post(url, { year: '2027', wasActive: '1', wasAdmin: '0' });
+		eq('person save: and unticking it takes it away', active(), 0);
+	}
 
 	const adminHtml = await (await fetch(`${BASE}/admin/people`)).text();
 	check('but admin still lists them', adminHtml.includes(OTHER), 'deactivated user missing from /admin/people');
@@ -2133,6 +2188,12 @@ async function main() {
 		check('error: as a page, not a bare string', (await res.text()).includes('Something went wrong'), 'no error page');
 		await new Promise((r) => setTimeout(r, 500));
 		const logged = serverLog.split('\n').filter((l) => l.includes('"unhandled-error"'));
+		// The cron as well: one job failing must not take the next with it.
+		const from = serverLog.length;
+		await fetch(`${BASE}/cdn-cgi/handler/scheduled`);
+		await new Promise((r) => setTimeout(r, 500));
+		const jobs = serverLog.slice(from).split('\n').filter((l) => l.includes('"job":')).map((l) => JSON.parse(l.slice(l.indexOf('{'))));
+		eq('cron: the week-ahead post is still tried when the daily one fails', jobs.filter((j) => /digest$/.test(j.job)).map((j) => `${j.job} ${j.status}`).join(), 'daily-leave-digest error,week-ahead-digest error');
 		check('error: logged as one JSON line per failure', logged.length >= 2, `${logged.length} lines`);
 		check('error: naming the route pattern', logged.some((l) => l.includes('"route":"/api/v1/leave"')) && logged.some((l) => l.includes('"route":"/u/:email"')), logged.join('\n').slice(0, 600));
 		check('error: the address in the path is never logged', logged.every((l) => !l.includes(OTHER) && !l.includes('other%40')), 'address in the error log');

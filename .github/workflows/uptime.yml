@@ -49,9 +49,12 @@ jobs:
             headers=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
           fi
 
-          # Three tries, so one dropped connection is not a page.
+          # Three tries, so one dropped connection is not a page. curl's own
+          # messages name the host, and only the whole URL is masked in this
+          # public log, so they are dropped and its exit code reported instead.
           for attempt in 1 2 3; do
-            status=$(curl -sS -o body.json -w '%{http_code}' --max-time 20 "${headers[@]}" "$HEALTH_URL" || echo 000)
+            code=0
+            status=$(curl -s -o body.json -w '%{http_code}' --max-time 20 "${headers[@]}" "$HEALTH_URL" 2>/dev/null) || code=$?
             [ "$status" = "200" ] && break
             sleep 20
           done
@@ -61,7 +64,7 @@ jobs:
             exit 1
           fi
           if [ "$status" != "200" ]; then
-            echo "::error::/health answered $status after three tries."
+            echo "::error::/health answered $status after three tries (curl exit code $code)."
             exit 1
           fi
 

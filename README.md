@@ -77,8 +77,9 @@ as the main checkout.
 npm run typecheck && npm run lint && npm test
 ```
 
-`npm test` runs nine suites — date arithmetic, booking rules, the LINE digest,
-Web Push against RFC 8291's worked example, holiday-list parsing, the leave
+`npm test` runs eleven suites — date arithmetic, booking rules, the LINE digest,
+Web Push against RFC 8291's worked example, sending the digest, database writes
+that two people make at once, holiday-list parsing, the leave
 reports behind the HR export, the development sign-in bypass, migration
 tracking, and the string catalogue's own health — then checks that `public/openapi.yaml` accounts
 for every route, that the committed `public/openapi.json` still matches it
@@ -148,7 +149,8 @@ That is the first deploy. After it, ship with:
 npm run ship
 ```
 
-which runs every local check, deploys only if they all pass, then checks
+which runs every local check, refuses a config that would open the app without
+Access, deploys, then checks
 production — the new version is the one serving, Access still fronts `/health`
 and `/`, production D1 answers a read, and API Shield still blocks every
 schema violation (`shield:probe`). It stops at the first failure. Run
@@ -176,7 +178,7 @@ deploy` still only warns.
 Then, in order:
 
 1. Create a **Cloudflare Access** application on your hostname. Put its team domain and AUD tag into `wrangler.local.jsonc` and redeploy. The app fails closed while they are empty, so nothing is served until this is done.
-2. Leave `workers_dev` at `false`. Access protects the custom hostname only, so a `workers.dev` route would be an unauthenticated bypass to everyone's leave data. Verify after deploying: the `workers.dev` URL must 404.
+2. Leave `workers_dev` and `preview_urls` at `false`; `npm run ship` insists on both. Access protects the custom hostname only, so a `workers.dev` route would be an unauthenticated bypass to everyone's leave data. Verify after deploying: the `workers.dev` URL must 404.
 3. Check `/health` — `accessConfigured` must be `true` and `devAuthBypass` must be `false`. It answers 503 if D1 is unreachable.
 4. Sign in. **Whoever signs in first becomes the admin**, so make sure it is the right person.
 5. Optionally, watch it. `.github/workflows/uptime.yml` checks `/health` every 15 minutes once the `HEALTH_URL` secret is set, and a failed run emails you. Access has to let it through: either a **Bypass** rule on `/health`, or an Access service token in the `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` secrets.
@@ -229,6 +231,15 @@ Optional, free, and independent of LINE: subscribers get a notification at 09:00
 Leave `VAPID_PUBLIC_KEY` empty to keep the feature off: the bell disappears from the header and the digest skips the channel.
 
 **On iPhone and iPad** this only works from an installed web app — Share → *Add to Home Screen*, then turn notifications on from there. Safari tabs have no Push API at all (docs/ISSUES.md #21). Android Chrome works in an ordinary tab.
+
+## When someone leaves
+
+Two steps, and both are needed:
+
+1. **In Cloudflare Access**, remove them from the policy. They can no longer sign in.
+2. **In the app**, open them under `/admin/people`, untick *Active* and save. They drop off the calendar, the feeds and the 09:00 notification, and their own browsers stop being notified.
+
+Access alone does not stop notifications: a browser that subscribed keeps its subscription without signing in, and goes on being told who is away until step 2. Nothing is deleted; admins still see their history.
 
 ## The JSON feed
 

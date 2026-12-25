@@ -52,12 +52,12 @@ export function shouldTellOwner(actorEmail: string, ownerEmail: string): boolean
 	return actorEmail !== ownerEmail;
 }
 
-/** Send `ownerNotice` to every browser the owner has subscribed. Never throws. */
+/** Send `ownerNotice` to every browser the owner has subscribed, unless they have left. Never throws. */
 export async function tellOwner(env: Env, ownerEmail: string, input: OwnerNoticeInput): Promise<void> {
 	try {
 		if (!pushConfigured(env)) return;
 		const [owner, subs] = await Promise.all([db.getUser(env.DB, ownerEmail), db.subscriptionsFor(env.DB, ownerEmail)]);
-		if (!owner || subs.length === 0) return;
+		if (!owner?.active || subs.length === 0) return;
 
 		const payload = JSON.stringify(ownerNotice(input, toLang(owner.lang)));
 		const results = await Promise.all(subs.map((s) => sendPush(s, payload, vapidKeys(env))));

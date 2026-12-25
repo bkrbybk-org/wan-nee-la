@@ -11,7 +11,8 @@
  *
  *   1. Local   typecheck, lint, unit tests, colour contrast, route smoke tests,
  *              browser tests.
- *   2. Deploy  refuse if the live Worker's vars differ from the config file,
+ *   2. Deploy  refuse a config that would open the app without Access; refuse
+ *              if the live Worker's vars differ from the config file,
  *              since a deploy overwrites them (ISSUES #40); refuse if
  *              production D1 has migrations pending and --migrate was not
  *              given; with it, apply them first (scripts/migrate.mjs); then
@@ -46,7 +47,7 @@ import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { LegacyError, applyPending, readState, wranglerTarget } from './migrate.mjs';
 import { fingerprint, recordedFingerprint, UPLOADED_RECORD } from './openapi-shield.mjs';
-import { mainCheckout, NODE, npm, wrangler } from './tools.mjs';
+import { mainCheckout, NODE, npm, unsafeToDeploy, wrangler } from './tools.mjs';
 
 const CONFIG = 'wrangler.local.jsonc';
 const args = process.argv.slice(2);
@@ -207,6 +208,10 @@ const config = parseJsonc(readFileSync(CONFIG, 'utf8'));
 const host = config.routes?.[0]?.pattern?.replace(/\/.*$/, '');
 const dbName = config.d1_databases?.[0]?.database_name;
 if (!host || !dbName) fail(`${CONFIG} names no route or no D1 database`);
+
+const unsafe = unsafeToDeploy(config);
+if (unsafe.length) fail(`${CONFIG} is not safe to deploy:\n  ${unsafe.join('\n  ')}`);
+console.log('✓ the config opens no way round Access');
 
 // Before anything touches production, migrations included.
 if (!reportDrift(varDrift(config))) {

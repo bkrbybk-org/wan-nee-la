@@ -9,11 +9,11 @@
 //
 // Run: npm run test:digest
 import { createDecipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { GROUP_ID_KEY, runDigest, runWeekAhead } from '../src/notify/digest.ts';
 import { fitPayload } from '../src/notify/push.ts';
 import { LINE_PUSH_URL, lineRetryKey } from '../src/notify/line.ts';
+import { tellOwner } from '../src/notify/owner.ts';
+import { d1, freshDatabase } from './d1-sqlite.mjs';
 
 let failures = 0;
 const check = (name, cond, detail) => {
@@ -29,35 +29,6 @@ const TUE = '2030-03-05';
 const WED = '2030-03-06';
 const FRI = '2030-03-08';
 const SAT = '2030-03-09';
-
-// ---------------------------------------------------------------------------
-// D1, as far as src/repo/db.ts uses it here, over Node's SQLite
-// ---------------------------------------------------------------------------
-
-function d1(sqlite) {
-	return {
-		prepare(sql) {
-			// Node's SQLite reads `?3` as a name and `?` as a position and will not
-			// take both; D1 numbers them all. Name every one.
-			let last = 0;
-			const named = sql.replace(/\?(\d*)/g, (_, n) => {
-				const i = n ? Number(n) : last + 1;
-				last = Math.max(last, i);
-				return `:p${i}`;
-			});
-			const statement = sqlite.prepare(named);
-			const bound = (values) => {
-				const params = Object.fromEntries(values.map((v, i) => [`p${i + 1}`, v]));
-				return {
-					all: async () => ({ results: statement.all(params) }),
-					first: async () => statement.get(params) ?? null,
-					run: async () => ({ meta: { changes: Number(statement.run(params).changes) } }),
-				};
-			};
-			return { bind: (...values) => bound(values), ...bound([]) };
-		},
-	};
-}
 
 // ---------------------------------------------------------------------------
 // The outside world
@@ -99,18 +70,15 @@ const LINE = { LINE_ENABLED: '1', LINE_CHANNEL_ACCESS_TOKEN: 'line-token', LINE_
 const sent = [];
 let answer;
 globalThis.fetch = async (url, init) => {
-	const request = { url: String(url), headers: init.headers, body: Buffer.from(init.body) };
+	const request = { url: String(url), headers: init.headers, body: Buffer.from(init.body), signal: init.signal };
 	sent.push(request);
 	return answer(request);
 };
 const status = (code, body = '') => new Response(code === 204 ? null : body, { status: code });
 
-const SCHEMA = readdirSync('migrations').filter((f) => f.endsWith('.sql')).sort().map((f) => readFileSync(`migrations/${f}`, 'utf8'));
-
 /** A fresh database with five people in it, everything answering "delivered", and nothing configured but `vars`. */
 function world(vars = VAPID) {
-	const sqlite = new DatabaseSync(':memory:');
-	for (const sql of SCHEMA) sqlite.exec(sql);
+	const sqlite = freshDatabase();
 	for (const [email, name] of [['ploy', 'Ploy'], ['mai', 'Mai'], ['nok', 'Nok'], ['pim', 'Pim'], ['anan', 'Anan']]) {
 		sqlite.prepare('INSERT INTO users (email, display_name, is_admin, active, created_at) VALUES (?, ?, 0, 1, ?)').run(`${email}@example.com`, name, '2026-01-01');
 	}
@@ -408,6 +376,27 @@ for (const [name, reply, error] of [
 	const got = phone.open(sent.find((r) => r.url === phone.endpoint).body);
 	eq('week: two types of leave are one person, in the count, the title and the log', [out.people, got.title, w.log().map((r) => r.people)], [1, 'Away this week · 1 person', [1, 1]]);
 	check('week: and in the message, on a line each', /• Ploy — Annual/.test(got.body) && /• Ploy — Sick/.test(got.body) && got.body.endsWith('1 person away.'), got.body);
+}
+
+// ---------------------------------------------------------------------------
+// The scheduled run's own promises
+// ---------------------------------------------------------------------------
+{
+	const w = world({ ...VAPID, ...LINE });
+	w.away('ploy', WED);
+	w.subscribe('nok');
+	await runDigest(w.env, WED);
+	eq('hanging: every request gives up in the end', [sent.length, sent.every((r) => r.signal instanceof AbortSignal)], [2, true]);
+}
+{
+	const w = world();
+	const notice = { action: 'edited', actorName: 'Nok', leaveId: 'x', type: { label_en: 'Annual', label_th: 'x' }, start_date: WED, end_date: WED, start_half: 'full', end_half: 'full' };
+	w.subscribe('ploy');
+	await tellOwner(w.env, 'ploy@example.com', notice);
+	eq('owner: told when someone changes their booking', sent.length, 1);
+	w.sqlite.exec("UPDATE users SET active = 0 WHERE email = 'ploy@example.com'");
+	await tellOwner(w.env, 'ploy@example.com', notice);
+	eq('owner: but not once they have left', sent.length, 1);
 }
 
 // ---------------------------------------------------------------------------

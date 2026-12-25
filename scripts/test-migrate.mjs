@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { TABLE, applyScript, baselineFiles, baselineScript, migrationFiles, pendingOf, stateOf } from './migrate.mjs';
-import { childEnv, NODE, wrangler } from './tools.mjs';
+import { childEnv, NODE, unsafeToDeploy, wrangler } from './tools.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -35,6 +35,19 @@ const files = migrationFiles();
 const read = (f) => readFileSync(join('migrations', f), 'utf8');
 const tables = (db) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
 const applied = (db) => db.prepare(`SELECT name FROM ${TABLE} ORDER BY name`).all().map((r) => r.name);
+
+// --- what `npm run ship` will not deploy ----------------------------------------
+
+{
+	const safe = { workers_dev: false, preview_urls: false, vars: { DEV_AUTH_BYPASS: '0' } };
+	check('deploy guard: a config closed on both counts passes', unsafeToDeploy(safe).length === 0);
+	check('deploy guard: so does one without the bypass var', unsafeToDeploy({ ...safe, vars: {} }).length === 0);
+	for (const bad of [{ workers_dev: true }, { workers_dev: undefined }, { preview_urls: true }, { preview_urls: undefined }, { vars: { DEV_AUTH_BYPASS: '1' } }, { vars: { DEV_AUTH_BYPASS: 1 } }]) {
+		check(`deploy guard: refuses ${Object.entries(bad).map(([k, v]) => `${k} ${JSON.stringify(v)}`)}`, unsafeToDeploy({ ...safe, ...bad }).length === 1);
+	}
+	const template = readFileSync('wrangler.jsonc', 'utf8');
+	check('deploy guard: the template has both off', /^\t"workers_dev": false,$/m.test(template) && /^\t"preview_urls": false,$/m.test(template));
+}
 
 // --- planning ---------------------------------------------------------------
 

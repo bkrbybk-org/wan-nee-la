@@ -247,6 +247,10 @@ export async function pushText(
 				'X-Line-Retry-Key': retryKey,
 			},
 			body: JSON.stringify({ to: groupId, messages: [{ type: 'text', text }] }),
+			// Browsers are told after LINE, so a LINE that never answers would
+			// silence them too. Longer than a push gets: giving up on a post that
+			// did arrive is how a group is told twice.
+			signal: AbortSignal.timeout(30_000),
 		});
 	} catch (err) {
 		return { ok: false, error: `network: ${err instanceof Error ? err.message : String(err)}` };

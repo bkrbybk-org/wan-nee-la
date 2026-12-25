@@ -74,7 +74,7 @@ app.get('/me', async (c) => {
 app.get('/u/:email', async (c) => {
 	const viewer = userOf(c);
 	const today = c.get('today');
-	const email = decodeURIComponent(c.req.param('email')).trim().toLowerCase();
+	const email = c.req.param('email').trim().toLowerCase();
 
 	const subject = await db.getUser(c.env.DB, email);
 	if (!subject || (!subject.active && !viewer.is_admin)) {

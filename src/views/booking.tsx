@@ -1,4 +1,4 @@
-import type { BookingDraft } from '../domain/leave.ts';
+import { bookingVersion, type BookingDraft } from '../domain/leave.ts';
 import type { LeaveEntry, LeaveType } from '../types.ts';
 import { SelectField, TextField } from './fields.tsx';
 import { CheckIcon } from './icons.tsx';
@@ -109,6 +109,8 @@ export function BookingForm({ types, today, compact, entry, defaultDate, errorFi
 				coverageMore: t('book.coverageMore'),
 			})}
 		>
+			{entry ? <input type="hidden" name="version" value={bookingVersion(entry)} /> : null}
+
 			{/* Admins only: whose leave this is. Someone off sick phones in, and
 			    the admin books it for them — against their allowance, and they
 			    are told. Themselves first, so the usual case needs no change.

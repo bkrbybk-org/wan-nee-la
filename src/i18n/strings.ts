@@ -437,6 +437,7 @@ export const STRINGS = {
 	'flash.forAdminsOnly': { en: 'Only an admin can book leave for someone else.', th: 'เฉพาะผู้ดูแลระบบเท่านั้นที่แจ้งลาให้ผู้อื่นได้' },
 	'flash.forUnknown': { en: 'Pick someone from the list.', th: 'กรุณาเลือกคนจากรายการ' },
 	'flash.cancelledWhileEditing': { en: 'That booking was cancelled while you were editing it.', th: 'การลานี้ถูกยกเลิกระหว่างที่คุณกำลังแก้ไข' },
+	'flash.changedSince': { en: 'This booking was changed after you opened the page, so nothing was saved. Check it as it is now, then make your change again.', th: 'การลานี้ถูกแก้ไขหลังจากที่คุณเปิดหน้านี้ จึงยังไม่ได้บันทึก กรุณาตรวจสอบข้อมูลล่าสุดแล้วแก้ไขอีกครั้ง' },
 	'flash.nameUpdated': { en: 'Name updated.', th: 'อัปเดตชื่อแล้ว' },
 	'flash.nameEmpty': { en: 'Display name cannot be empty.', th: 'ชื่อที่แสดงต้องไม่ว่าง' },
 	'flash.langUpdated': { en: 'Language updated.', th: 'เปลี่ยนภาษาแล้ว' },

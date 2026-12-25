@@ -68,13 +68,14 @@ export async function ensureUser(db: D1Database, email: string, year: number): P
 		return existing;
 	}
 
-	const count = await db.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>();
-	const isFirst = (count?.n ?? 0) === 0;
-	const displayName = defaultDisplayName(email);
-
+	// "First" is decided inside the insert, so two people signing in to an empty
+	// app at the same moment cannot both be it.
 	await db
-		.prepare('INSERT OR IGNORE INTO users (email, display_name, is_admin, active, created_at) VALUES (?, ?, ?, 1, ?)')
-		.bind(email, displayName, isFirst ? 1 : 0, bangkokNow())
+		.prepare(
+			`INSERT OR IGNORE INTO users (email, display_name, is_admin, active, created_at)
+			 SELECT ?, ?, NOT EXISTS (SELECT 1 FROM users), 1, ?`,
+		)
+		.bind(email, defaultDisplayName(email), bangkokNow())
 		.run();
 
 	await ensureQuotas(db, email, year);
@@ -101,12 +102,26 @@ export async function setWeekStart(db: D1Database, email: string, weekStart: num
 	await db.prepare('UPDATE users SET week_start = ? WHERE email = ?').bind(weekStart, email).run();
 }
 
-export async function setAdmin(db: D1Database, email: string, isAdmin: boolean): Promise<void> {
-	await db.prepare('UPDATE users SET is_admin = ? WHERE email = ?').bind(isAdmin ? 1 : 0, email).run();
-}
-
-export async function setActive(db: D1Database, email: string, active: boolean): Promise<void> {
-	await db.prepare('UPDATE users SET active = ? WHERE email = ?').bind(active ? 1 : 0, email).run();
+/**
+ * Change someone's role, status or both; a field left out stays as it is.
+ *
+ * Returns false, having written nothing, when it would leave no active admin:
+ * nobody could undo that. The condition is in the statement, so two admins
+ * stepping down at the same moment cannot both pass it.
+ */
+export async function setAccess(db: D1Database, email: string, change: { isAdmin?: boolean; active?: boolean }): Promise<boolean> {
+	const flag = (v: boolean | undefined) => (v === undefined ? null : Number(v));
+	const res = await db
+		.prepare(
+			`UPDATE users SET is_admin = COALESCE(?1, is_admin), active = COALESCE(?2, active)
+			 WHERE email = ?3
+			   AND (is_admin = 0 OR active = 0
+			        OR (COALESCE(?1, is_admin) = 1 AND COALESCE(?2, active) = 1)
+			        OR EXISTS (SELECT 1 FROM users o WHERE o.email <> ?3 AND o.is_admin = 1 AND o.active = 1))`,
+		)
+		.bind(flag(change.isAdmin), flag(change.active), email)
+		.run();
+	return (res.meta.changes ?? 0) > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -487,7 +502,8 @@ export async function updateLeave(
 	const before = await getLeave(db, id);
 	if (!before || before.status !== 'confirmed') return false;
 
-	const [update] = await db.batch([
+	const [, update] = await db.batch([
+		auditStatement(db, id, actor, before.user_email, 'edited', before, { ...before, ...row }, 'confirmed'),
 		db
 			.prepare(
 				`UPDATE leave_requests
@@ -505,9 +521,37 @@ export async function updateLeave(
 				row.note_private,
 				id,
 			),
-		auditStatement(db, id, actor, before.user_email, 'edited', before, { ...before, ...row }),
 	]);
 	return ((update.meta as { changes?: number }).changes ?? 0) > 0;
+}
+
+/**
+ * Correct what a booking is charged, and nothing else about it.
+ *
+ * `counted` is the booking the new total was worked out from. If its dates have
+ * moved since, that total is about some other booking, and nothing is written.
+ */
+export async function setLeaveDays(db: D1Database, counted: LeaveRequest, days: number, actor: string): Promise<boolean> {
+	const same = `id = ? AND status = 'confirmed' AND start_date = ? AND end_date = ? AND start_half = ? AND end_half = ?`;
+	const values = [counted.id, counted.start_date, counted.end_date, counted.start_half, counted.end_half];
+	const [, update] = await db.batch([
+		db
+			.prepare(
+				`INSERT INTO leave_audit (leave_id, actor_email, subject_email, action, at, before, after)
+				 SELECT ?, ?, ?, 'edited', ?, ?, ? WHERE EXISTS (SELECT 1 FROM leave_requests WHERE ${same})`,
+			)
+			.bind(
+				counted.id,
+				actor,
+				counted.user_email,
+				bangkokNow(),
+				JSON.stringify(snapshot(counted)),
+				JSON.stringify(snapshot({ ...counted, days_total: days })),
+				...values,
+			),
+		db.prepare(`UPDATE leave_requests SET days_total = ? WHERE ${same}`).bind(days, ...values),
+	]);
+	return (update.meta.changes ?? 0) > 0;
 }
 
 /**
@@ -519,11 +563,11 @@ export async function cancelLeave(db: D1Database, id: string, actor: string): Pr
 	const before = await getLeave(db, id);
 	if (!before || before.status !== 'confirmed') return false;
 
-	const [cancel] = await db.batch([
+	const [, cancel] = await db.batch([
+		auditStatement(db, id, actor, before.user_email, 'cancelled', before, null, 'confirmed'),
 		db
 			.prepare(`UPDATE leave_requests SET status = 'cancelled', cancelled_at = ? WHERE id = ? AND status = 'confirmed'`)
 			.bind(bangkokNow(), id),
-		auditStatement(db, id, actor, before.user_email, 'cancelled', before, null),
 	]);
 	return ((cancel.meta as { changes?: number }).changes ?? 0) > 0;
 }
@@ -537,19 +581,20 @@ export async function cancelLeave(db: D1Database, id: string, actor: string): Pr
  *
  * The caller re-checks the booking rules first: days spent while it was
  * cancelled, or leave booked over the same dates, are both possible and both
- * mean the booking cannot simply come back.
+ * mean the booking cannot simply come back. `days` is that check's count, since
+ * a holiday may have been added or removed while it was away.
  */
-export async function restoreLeave(db: D1Database, id: string, actor: string): Promise<boolean> {
+export async function restoreLeave(db: D1Database, id: string, days: number, actor: string): Promise<boolean> {
 	const row = await getLeave(db, id);
 	if (!row || row.status !== 'cancelled') return false;
 
-	const [restore] = await db.batch([
-		db
-			.prepare(`UPDATE leave_requests SET status = 'confirmed', cancelled_at = NULL WHERE id = ? AND status = 'cancelled'`)
-			.bind(id),
+	const [, restore] = await db.batch([
 		// `before` is null: what it is being restored from is an absence, which is
 		// exactly what a cancel records as its own `after`.
-		auditStatement(db, id, actor, row.user_email, 'restored', null, row),
+		auditStatement(db, id, actor, row.user_email, 'restored', null, { ...row, days_total: days }, 'cancelled'),
+		db
+			.prepare(`UPDATE leave_requests SET status = 'confirmed', cancelled_at = NULL, days_total = ? WHERE id = ? AND status = 'cancelled'`)
+			.bind(days, id),
 	]);
 	return ((restore.meta as { changes?: number }).changes ?? 0) > 0;
 }
@@ -647,11 +692,18 @@ function auditStatement(
 	action: AuditAction,
 	before: Parameters<typeof snapshot>[0] | null,
 	after: Parameters<typeof snapshot>[0] | null,
+	/**
+	 * The status the change itself requires. Batch this *ahead* of the change:
+	 * both then see the same row, so a change that finds nothing to do leaves no
+	 * record of having happened.
+	 */
+	onlyIf: LeaveRequest['status'] | null = null,
 ): D1PreparedStatement {
 	return db
 		.prepare(
 			`INSERT INTO leave_audit (leave_id, actor_email, subject_email, action, at, before, after)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+			 WHERE ?8 IS NULL OR EXISTS (SELECT 1 FROM leave_requests WHERE id = ?1 AND status = ?8)`,
 		)
 		.bind(
 			leaveId,
@@ -661,6 +713,7 @@ function auditStatement(
 			bangkokNow(),
 			before ? JSON.stringify(snapshot(before)) : null,
 			after ? JSON.stringify(snapshot(after)) : null,
+			onlyIf,
 		);
 }
 

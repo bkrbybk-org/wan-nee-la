@@ -16,7 +16,7 @@ import {
 	weekdayName,
 	MONDAY,
 } from '../domain/dates.ts';
-import { byDate, halfOn, visibleNote, weekLanes, type BookingDraft, type WeekSegment } from '../domain/leave.ts';
+import { bookingVersion, byDate, halfOn, visibleNote, weekLanes, type BookingDraft, type WeekSegment } from '../domain/leave.ts';
 import { initials, shortName } from './person.ts';
 import { PersonColorsProvider, PersonKeysProvider, useColorOf, useKeyOf } from './site.tsx';
 import type { Half, Holiday, LeaveEntry, LeaveType, User } from '../types.ts';
@@ -476,11 +476,10 @@ function entryData(e: LeaveEntry, canEdit: boolean, note: string | null, lang: L
 		'data-when': describeRange(e.start_date, e.end_date, e.start_half, e.end_half, lang),
 		'data-days': formatDays(e.days_total),
 		'data-note': note ?? '',
-		// Carried so drag-to-move can preserve it; without this every dragged
-		// booking's note would fall back to private. Only for people who may
-		// drag the chip, since to anyone else it would quietly announce that a
-		// note exists and is being kept from them.
-		'data-note-private': canEdit && e.note_private ? '1' : '',
+		// Which version of the booking this is, so a drag on a page left open is
+		// refused rather than undoing a later change. Only for people who may
+		// drag it: it is worked out from the note too, private or not.
+		'data-version': canEdit ? bookingVersion(e) : '',
 		'data-can-edit': canEdit ? '1' : '',
 		// Raw values, not for display — drag-to-move rebuilds the booking from
 		// these rather than parsing the human-readable data-when/data-type back apart.

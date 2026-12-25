@@ -13,14 +13,16 @@ import { draftPayload, parseDraft, type BookingDraft } from '../domain/leave.ts'
  * Base64url keeps punctuation out of the header value too, so the cookie itself
  * cannot trip the same rule.
  */
-const FLASH_COOKIE = 'wnl_flash';
+// `__Host-`: the browser takes it only from this exact host, over https, so no
+// other site under the same domain can plant a message here.
+const FLASH_COOKIE = '__Host-wnl_flash';
 const FLASH_MAX = 300;
 
 /**
  * How long the base64url cookie value may grow before the note is dropped.
  *
  * Browsers cap a cookie at 4096 bytes covering the name, the value and the
- * attributes. The name and attributes here cost 62 bytes, so 3600 leaves a few
+ * attributes. The name and attributes here cost about 70 bytes, so 3600 leaves a few
  * hundred spare — room for a future attribute, and cheaper than discovering the
  * limit as a cookie the browser silently refuses to store.
  *

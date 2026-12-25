@@ -205,7 +205,6 @@ app.get('/admin/people/:email', async (c) => {
  * anything is written, so a typo in one field does not save the rest.
  */
 app.post('/admin/people/:email', async (c) => {
-	const actor = userOf(c);
 	const email = c.req.param('email').trim().toLowerCase();
 	const form = await c.req.parseBody();
 	const year = Number(form.year);
@@ -225,17 +224,17 @@ app.post('/admin/people/:email', async (c) => {
 		days.set(type.id, round(n));
 	}
 
-	const isAdmin = form.isAdmin === '1';
-	const active = form.active === '1';
-	// The last admin cannot demote or deactivate themselves: nobody would be
-	// left who could undo it.
-	if (subject.email === actor.email && (!isAdmin || !active)) {
-		const admins = (await db.listUsers(c.env.DB)).filter((u) => u.is_admin && u.active);
-		if (admins.length <= 1) return redirectWithFlash(back, 'err', say(c, 'flash.onlyAdmin'));
+	// Only what was changed on this page is written. The form also says how it
+	// was loaded, so one opened before somebody was deactivated, and saved for an
+	// allowance, does not let them back in.
+	const changed = (name: string, was: unknown) => {
+		const now = form[name] === '1';
+		return typeof was === 'string' && now === (was === '1') ? undefined : now;
+	};
+	const access = { isAdmin: changed('isAdmin', form.wasAdmin), active: changed('active', form.wasActive) };
+	if ((access.isAdmin !== undefined || access.active !== undefined) && !(await db.setAccess(c.env.DB, subject.email, access))) {
+		return redirectWithFlash(back, 'err', say(c, 'flash.onlyAdmin'));
 	}
-
-	await db.setAdmin(c.env.DB, subject.email, isAdmin);
-	await db.setActive(c.env.DB, subject.email, active);
 	for (const [typeId, n] of days) await db.setQuota(c.env.DB, subject.email, year, typeId, n);
 	return redirectWithFlash(`/admin/people?y=${year}`, 'ok', say(c, 'flash.personSaved', { name: subject.display_name }));
 });
@@ -551,31 +550,19 @@ app.post('/admin/holidays/import', async (c) => {
 	const written = await db.bulkUpsertHolidays(c.env.DB, holidays);
 
 	// Each booking's days were counted when it was saved, so a holiday added
-	// later is still charged. Recount through the same write an edit uses,
-	// which records it in the audit trail under the admin's name. Only ever
-	// fewer days, so no balance check can refuse it; a booking left with no
-	// working day at all is left as it is, for a person to decide about.
+	// later is still charged. Each is read again and only its day count written,
+	// so an edit made meanwhile is not undone; the audit trail records it under
+	// the admin's name. Only ever fewer days, so no balance check can refuse it;
+	// a booking left with no working day at all is left as it is, for a person
+	// to decide about.
 	let recounted = 0;
 	for (const { entry } of plan?.affected ?? []) {
-		const off = await db.holidaySet(c.env.DB, entry.start_date, entry.end_date);
-		const count = countLeaveDays(entry.start_date, entry.end_date, entry.start_half, entry.end_half, off);
-		if (!count.ok || count.days === entry.days_total) continue;
-		const changed = await db.updateLeave(
-			c.env.DB,
-			entry.id,
-			{
-				leave_type_id: entry.leave_type_id,
-				start_date: entry.start_date,
-				end_date: entry.end_date,
-				start_half: entry.start_half,
-				end_half: entry.end_half,
-				days_total: count.days,
-				note: entry.note,
-				note_private: entry.note_private,
-			},
-			userOf(c).email,
-		);
-		if (changed) recounted++;
+		const row = await db.getLeave(c.env.DB, entry.id);
+		if (!row) continue;
+		const off = await db.holidaySet(c.env.DB, row.start_date, row.end_date);
+		const count = countLeaveDays(row.start_date, row.end_date, row.start_half, row.end_half, off);
+		if (!count.ok || count.days === row.days_total) continue;
+		if (await db.setLeaveDays(c.env.DB, row, count.days, userOf(c).email)) recounted++;
 	}
 
 	const imported = say(c, 'flash.imported', { count: written, n: written, from, to });
