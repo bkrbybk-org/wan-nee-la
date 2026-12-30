@@ -96,7 +96,7 @@ None of these are needed for the app to do its job. Rough value order.
 | 5.4 | Team grouping and filtering | **Sonnet** | The calendar shows everyone. Worth doing when the roster makes it unreadable, not before. |
 | ~~5.5~~ | ~~Coverage warnings~~ | — | **Done:** shown under the booking form, roster-wide; see 5.8. |
 | 5.6 | Deploy on merge to main | **Opus** | Deliberately not set up: it puts a Cloudflare API token and the infrastructure ids into repository settings for a public repo. Revisit when more than one person merges. |
-| 5.7 | Carry-over of unused leave | **Owner** then **Opus** | An explicit v1 non-goal. **Due now**: January is a week away as of 2026-12-24. Until then `/admin/year-end` shows what is unbooked, and November's reminder tells each person. The ledger underneath is now sound — since 2026-09-09 leave is charged to the year it starts in, a year with no quota rows falls back to `default_days`, and moving a booking across New Year is checked against the year it lands in — so carry-over would be an adjustment on a correct per-year balance rather than a repair of one. |
+| ~~5.7~~ | ~~Carry-over of unused leave~~ | — | **Done** (2026-12-30): a rule per leave type under `/admin/types`, off by the owner's choice, so nothing carries into 2027 unless an admin turns it on. |
 | 5.8 | Sharpen the coverage warning with teams | **Sonnet** | It counts the whole roster ("3 of 4 away"). With 5.4 it could count the people who actually cover for each other. |
 | ~~5.9~~ | ~~An admin UI for leave types~~ | — | **Done** (2026-09-18): add, edit, retire, and delete a type nobody has booked. |
 
@@ -112,7 +112,6 @@ From the reviews of 2026-10-20 to 2026-11-03, by the ids they were proposed unde
 | A31 | Unit tests for `ship`'s refusals (config drift, pending migration, schema warning) |
 | D3 | Split `scripts/smoke.mjs` (2,000+ lines, five sessions in sequence) |
 | B19 | "Your leave starts tomorrow" push in the evening before, which each person can turn off |
-| B21 | Carry-over (= 5.7, needs the policy first) |
 | B22 | Private iCal subscription per person (= 5.1) |
 | B23 | Calendar filters "Only mine" and "Pin a person", remembered per browser |
 | B24 | Print view of the month, A4 landscape |
@@ -125,9 +124,8 @@ From the reviews of 2026-10-20 to 2026-11-03, by the ids they were proposed unde
 
 ## Suggested order
 
-1. **5.7** — decide carry-over before 1 January.
-2. **2.3** — `HEALTH_URL` plus a Bypass rule or service token, so the monitor starts watching.
-3. **2.4** — retire Personal leave from `/admin`, if that is still wanted.
-4. **3.4** — a rate-limiting rule on `/api/v1/*`.
-5. **1.2 / 1.3** — LINE, only if browser notifications turn out not to be enough.
-6. Features, as they are actually wanted.
+1. **2.3** — `HEALTH_URL` plus a Bypass rule or service token, so the monitor starts watching.
+2. **2.4** — retire Personal leave from `/admin`, if that is still wanted.
+3. **3.4** — a rate-limiting rule on `/api/v1/*`.
+4. **1.2 / 1.3** — LINE, only if browser notifications turn out not to be enough.
+5. Features, as they are actually wanted.

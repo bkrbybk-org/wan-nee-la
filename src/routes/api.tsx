@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { countLeaveDays, daysBetween, eachDate, firstOfMonth, lastOfMonth, MAX_RANGE_DAYS, shortDate } from '../domain/dates.ts';
-import { byDate, computeBalances, parseBooking, halfOn, round, visibleNote } from '../domain/leave.ts';
+import { byDate, computeBalances, leftFor, parseBooking, halfOn, round, visibleNote } from '../domain/leave.ts';
 import { toLang, type Lang, type Message } from '../i18n/strings.ts';
 import * as db from '../repo/db.ts';
 import { type Ctx, userOf, sayMessage, personByKey, leaveTypesOf, clampInt, jsonError, PERIOD, validDateOr, isEmail, type AppEnv } from '../server/common.tsx';
@@ -160,11 +160,12 @@ app.get('/api/v1/balances', async (c) => {
 	const only = c.req.query('user')?.trim().toLowerCase();
 	if (only !== undefined && !isEmail(only)) return jsonError(c, 'user is not an email address', 400);
 
-	const [users, types, quotas, used] = await Promise.all([
+	const types = await leaveTypesOf(c);
+	const [users, quotas, used, carried] = await Promise.all([
 		db.listUsers(c.env.DB),
-		leaveTypesOf(c),
 		db.listQuotasForYear(c.env.DB, year),
 		db.usedByTypeForYear(c.env.DB, year),
+		db.carriedForYear(c.env.DB, types, year, today),
 	]);
 
 	const people = users
@@ -172,11 +173,12 @@ app.get('/api/v1/balances', async (c) => {
 		.map((u) => ({
 			email: u.email,
 			name: u.display_name,
-			balances: computeBalances(types, quotas.filter((q) => q.user_email === u.email), used.get(u.email) ?? new Map()).map((b) => ({
+			balances: computeBalances(types, quotas.filter((q) => q.user_email === u.email), used.get(u.email) ?? new Map(), carried.get(u.email), today).map((b) => ({
 				leaveType: b.type.code,
 				label: b.type.label_en,
 				countsQuota: Boolean(b.type.counts_quota),
 				allotted: b.allotted,
+				carried: b.carried,
 				used: b.used,
 				remaining: b.remaining,
 			})),
@@ -272,17 +274,17 @@ async function previewBalance(
 ) {
 	const types = await leaveTypesOf(c);
 	const year = Number(parsed.startDate.slice(0, 4));
-	const balance = (await db.balancesFor(c.env.DB, email, year, types)).find((b) => b.type.id === parsed.leaveTypeId);
+	const drawn = await db.yearOf(c.env.DB, email, year, types, c.get('today'));
+	// As of the day the booking starts, not today: that is what decides whether
+	// carried days can pay for it.
+	const balance = computeBalances(types, drawn.quotas, drawn.used, drawn.carried, parsed.startDate).find((b) => b.type.id === parsed.leaveTypeId);
 	if (!balance || !balance.type.counts_quota) return null;
-	const credit =
-		editing && editing.status === 'confirmed' && editing.leave_type_id === parsed.leaveTypeId && editing.start_date.slice(0, 4) === String(year)
-			? editing.days_total
-			: 0;
+	const { left } = leftFor(balance.type, parsed.startDate, drawn, editing?.status === 'confirmed' ? editing : undefined);
 	// `remaining` is what is left now, booking included, as the booking's page
 	// shows it; `after` what would be left once saved. Editing a five-day
 	// booking down to three reads "6 left → 8", not "11 left → 8".
 	const lang = toLang(userOf(c).lang);
-	return { type: lang === 'th' ? balance.type.label_th : balance.type.label_en, remaining: round(balance.remaining), after: round(balance.remaining + credit - days) };
+	return { type: lang === 'th' ? balance.type.label_th : balance.type.label_en, remaining: round(balance.remaining), after: round(left - days) };
 }
 
 function summariseCoverage(coverage: Map<string, string[]>, headcount: number, lang: Lang, ownerName?: string) {

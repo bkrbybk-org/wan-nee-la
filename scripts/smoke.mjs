@@ -1928,6 +1928,45 @@ async function main() {
 	eq('and it is gone', d1Rows(`SELECT COUNT(*) AS n FROM leave_types WHERE id = ${unusedId}`)[0]?.n, 0);
 	eq('with its quota rows', d1Rows(`SELECT COUNT(*) AS n FROM quotas WHERE leave_type_id = ${unusedId}`)[0]?.n, 0);
 
+	// --- carry-over (0013): off, then on, then off again ----------------------
+	//
+	// A type with no allowance of its own, so the only days there are to book
+	// are the ones carried in.
+	{
+		const now = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+		const year = Number(now.slice(0, 4));
+		res = await post('/admin/type', typeFields({ code: 'smokecarry', label_en: 'Smoke carry', counts_quota: '1' }));
+		const id = d1Rows("SELECT id FROM leave_types WHERE code = 'smokecarry'")[0]?.id;
+		eq('carry-over: a new type starts with it off', d1Rows(`SELECT carry_max FROM leave_types WHERE id = ${id}`)[0]?.carry_max, 0);
+		d1(`INSERT OR REPLACE INTO quotas (user_email, year, leave_type_id, days_allotted) VALUES ('${ADMIN}', ${year - 1}, ${id}, 5)`);
+		// A working day of this year near today that is free, whatever today is.
+		const taken = d1Rows(`SELECT start_date AS a, end_date AS b FROM leave_requests WHERE user_email = '${ADMIN}' AND status = 'confirmed' UNION ALL SELECT date, date FROM holidays`);
+		const free = Array.from({ length: 41 }, (_, i) => addDays(now, i - 20)).find((d) => d.startsWith(`${year}-`) && ![0, 6].includes(new Date(d).getUTCDay()) && !taken.some((t) => t.a <= d && d <= t.b));
+		const bookIt = () => post('/api/v1/leave', { leaveTypeId: String(id), startDate: free, endDate: free });
+		const mine = async () => (await (await fetch(`${BASE}/api/v1/balances?year=${year}&user=${encodeURIComponent(ADMIN)}`)).json()).people[0].balances.find((b) => b.leaveType === 'smokecarry');
+
+		eq('carry-over: off, last year\'s days are not there', [(await mine()).carried, (await mine()).remaining].join(), '0,0');
+		eq('carry-over: off, nor to book', flashOf(await bookIt())?.kind, 'err');
+
+		const rule = { id: String(id), label_en: 'Smoke carry', active: '1', counts_quota: '1', carry_max: '2', carry_until: '12', carry_from: String(year) };
+		eq('carry-over: a bad month is refused', flashOf(await post('/admin/type', typeFields({ ...rule, carry_until: '13' })))?.kind, 'err');
+		eq('carry-over: an admin turns it on', flashOf(await post('/admin/type', typeFields(rule)))?.kind, 'ok');
+		eq('carry-over: on, up to the most allowed comes in', [(await mine()).allotted, (await mine()).carried, (await mine()).remaining].join(), '0,2,2');
+		check('carry-over: My leave says so, and by when', /data-carried[^>]*>\s*2 carried over · use 2 by 31 Dec/.test(await (await fetch(`${BASE}/me`)).text()), 'not on the card');
+		check('carry-over: so does the person\'s page for admins', (await (await fetch(`${BASE}/admin/people/${encodeURIComponent(ADMIN)}`)).text()).includes(`+ 2 carried over from ${year - 1}`), 'not under the field');
+		check('carry-over: and the list of types', (await (await fetch(`${BASE}/admin/types`)).text()).includes('up to 2 carried over'), 'not in the row');
+		const preview = await (await fetch(`${BASE}/api/v1/leave/preview?leaveTypeId=${id}&start=${free}`)).json();
+		eq('carry-over: the form counts them', `${preview.balance?.remaining},${preview.balance?.after}`, '2,1');
+		eq('carry-over: and they can be booked', flashOf(await bookIt())?.kind, 'ok');
+		eq('carry-over: which uses them', (await mine()).remaining, 1);
+
+		eq('carry-over: turned off again', flashOf(await post('/admin/type', typeFields({ ...rule, carry_max: '0' })))?.kind, 'ok');
+		eq('carry-over: they are gone', [(await mine()).carried, (await mine()).remaining].join(), '0,-1');
+		d1(`DELETE FROM leave_audit WHERE leave_id IN (SELECT id FROM leave_requests WHERE leave_type_id = ${id})`);
+		for (const table of ['leave_requests', 'quotas']) d1(`DELETE FROM ${table} WHERE leave_type_id = ${id}`);
+		d1(`DELETE FROM leave_types WHERE id = ${id}`);
+	}
+
 	// The last offered type cannot be retired: the booking form would be empty.
 	d1(`UPDATE leave_types SET active = 0 WHERE id <> 1`);
 	res = await post('/admin/type', typeFields({ id: '1' }));

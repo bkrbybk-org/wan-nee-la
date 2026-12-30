@@ -70,7 +70,7 @@ app.get('/admin', async (c) => {
 		configured ? db.subscriptionCounts(c.env.DB) : Promise.resolve(null),
 		db.listHolidays(c.env.DB, `${thisYear}-01-01`, `${thisYear}-12-31`),
 		db.listHolidays(c.env.DB, `${thisYear + 1}-01-01`, `${thisYear + 1}-12-31`),
-		yearEndReport(c.env, thisYear),
+		yearEndReport(c.env, thisYear, today),
 	]);
 	const active = users.filter((u) => u.active);
 	const lang = toLang(userOf(c).lang);
@@ -112,7 +112,7 @@ app.get('/admin/year-end', async (c) => {
 	const { year, minYear, maxYear } = adminYear(c);
 	const thisYear = Number(c.get('today').slice(0, 4));
 	const [report, pushCounts, reminder] = await Promise.all([
-		yearEndReport(c.env, year),
+		yearEndReport(c.env, year, c.get('today')),
 		pushConfigured(c.env) ? db.subscriptionCounts(c.env.DB) : Promise.resolve(null),
 		db.getNotification(c.env.DB, yearEndKey(thisYear), 'yearend', 'push'),
 	]);
@@ -155,16 +155,17 @@ app.post('/admin/year-end/remind', async (c) => {
 
 app.get('/admin/people', async (c) => {
 	const { year, minYear, maxYear } = adminYear(c);
-	const [users, types, quotas, used, pushCounts] = await Promise.all([
+	const types = await leaveTypesOf(c);
+	const [users, quotas, used, carried, pushCounts] = await Promise.all([
 		db.listUsers(c.env.DB),
-		leaveTypesOf(c),
 		db.listQuotasForYear(c.env.DB, year),
 		db.usedByTypeForYear(c.env.DB, year),
+		db.carriedForYear(c.env.DB, types, year, c.get('today')),
 		pushConfigured(c.env) ? db.subscriptionCounts(c.env.DB) : Promise.resolve(null),
 	]);
 	return page(
 		c,
-		<AdminPeoplePage {...adminCommon(c)} year={year} minYear={minYear} maxYear={maxYear} users={users} types={types} quotas={quotas} used={used} pushCounts={pushCounts} />,
+		<AdminPeoplePage {...adminCommon(c)} year={year} minYear={minYear} maxYear={maxYear} users={users} types={types} quotas={quotas} used={used} carried={carried} today={c.get('today')} pushCounts={pushCounts} />,
 	);
 });
 
@@ -173,9 +174,10 @@ app.get('/admin/people/:email', async (c) => {
 	const { year, minYear, maxYear } = adminYear(c);
 	const subject = isEmail(email) ? await db.getUser(c.env.DB, email) : null;
 	if (!subject) return redirectWithFlash(`/admin/people?y=${year}`, 'err', say(c, 'flash.unknownPerson'));
-	const [types, quotas, subs, byOthers, users] = await Promise.all([
-		leaveTypesOf(c),
+	const types = await leaveTypesOf(c);
+	const [quotas, carried, subs, byOthers, users] = await Promise.all([
 		db.listQuotas(c.env.DB, subject.email, year),
+		db.carriedForYear(c.env.DB, types, year, c.get('today'), subject.email),
 		pushConfigured(c.env) ? db.subscriptionsFor(c.env.DB, subject.email) : Promise.resolve(null),
 		db.auditByOthers(c.env.DB, subject.email, OTHERS_SHOWN),
 		db.listUsers(c.env.DB),
@@ -190,6 +192,7 @@ app.get('/admin/people/:email', async (c) => {
 			maxYear={maxYear}
 			types={types}
 			quotas={quotas}
+			carried={carried.get(subject.email)}
 			pushCount={subs ? subs.length : null}
 			byOthers={byOthers}
 			users={users}
@@ -241,7 +244,7 @@ app.post('/admin/people/:email', async (c) => {
 
 app.get('/admin/types', async (c) => {
 	const [types, usage] = await Promise.all([leaveTypesOf(c), db.leaveTypeUsage(c.env.DB)]);
-	return page(c, <AdminTypesPage {...adminCommon(c)} types={types} usage={usage} />);
+	return page(c, <AdminTypesPage {...adminCommon(c)} types={types} usage={usage} today={c.get('today')} />);
 });
 
 app.get('/admin/holidays', async (c) => {

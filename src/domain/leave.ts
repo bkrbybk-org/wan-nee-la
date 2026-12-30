@@ -7,6 +7,7 @@
  * POST could book three weeks and claim it cost half a day.
  */
 
+import { carriedOn, type Carried } from './carry.ts';
 import { addDays, countLeaveDays, daysBetween, isValidDate, isWeekend, rangesOverlap, type Half } from './dates.ts';
 import type { Balance, LeaveEntry, LeaveRequest, LeaveType, Quota } from '../types.ts';
 import { msg, type Message, type StringKey } from '../i18n/strings.ts';
@@ -297,11 +298,16 @@ export function allottedFor(type: LeaveType, quotas: readonly Quota[]): number {
  * year of its **start date** — a booking spanning New Year draws entirely from
  * the year it began in. Splitting it across two years would be more precise and
  * far more confusing on a dashboard that shows one year at a time.
+ *
+ * `carried` is what came in from the year before, per type, as it counts on the
+ * date `on`: past their use-by date, only the carried days already used do.
  */
 export function computeBalances(
 	types: readonly LeaveType[],
 	quotas: readonly Quota[],
 	used: ReadonlyMap<number, number>,
+	carried: ReadonlyMap<number, Carried> = new Map(),
+	on = '',
 ): Balance[] {
 	return [...types]
 		.sort((a, b) => a.sort_order - b.sort_order)
@@ -311,16 +317,52 @@ export function computeBalances(
 		.map((type) => {
 			const allotted = allottedFor(type, quotas);
 			const spent = used.get(type.id) ?? 0;
+			const into = carried.get(type.id);
+			const extra = carriedOn(into, on);
+			const open = into && on <= into.until ? into.days - into.early : 0;
 			return {
 				type,
 				allotted,
+				carried: extra,
+				carriedOpen: into && open > 0 ? { days: open, until: into.until } : null,
 				used: spent,
 				// A type with counts_quota = 0 has no allowance to run down, so
 				// "remaining" is meaningless for it; report 0 and let the view hide
 				// the bar. Planned medical is the one that behaves this way today.
-				remaining: type.counts_quota ? round(allotted - spent) : 0,
+				remaining: type.counts_quota ? round(allotted + extra - spent) : 0,
 			};
 		});
+}
+
+/**
+ * What a booking of `type` starting on `start` may draw on, and the days the
+ * booking it replaces already holds there. Used by the save and by the form's
+ * preview, so the preview cannot promise what the save then refuses.
+ *
+ * `quotas`, `used` and `carried` are the owner's, for the year of `start`.
+ */
+export function leftFor(
+	type: LeaveType,
+	start: string,
+	year: { quotas: readonly Quota[]; used: ReadonlyMap<number, number>; carried: ReadonlyMap<number, Carried> },
+	replacing?: Pick<LeaveRequest, 'leave_type_id' | 'start_date' | 'days_total'>,
+): { left: number; credit: number } {
+	// Credit the booking's own days back only if they were counted in this year
+	// to begin with. `used` is the total for the year the booking now starts in;
+	// an edit that moves it across New Year was never part of that total, and
+	// subtracting it anyway handed the moved booking a free allowance exactly its
+	// own size — 13 days accepted against a 10-day quota, before this check existed.
+	const held = replacing && replacing.leave_type_id === type.id && replacing.start_date.slice(0, 4) === start.slice(0, 4) ? replacing.days_total : 0;
+	let carried = year.carried.get(type.id);
+	let credit = held;
+	if (carried && replacing && held > 0 && replacing.start_date <= carried.until) {
+		// Moved past the use-by date, it gives back the carried days that paid for
+		// it, so it is checked like a new booking.
+		if (carried.days > 0 && start > carried.until) credit = 0;
+		carried = { ...carried, early: carried.early - held };
+	}
+	const spent = (year.used.get(type.id) ?? 0) - held;
+	return { left: round(allottedFor(type, year.quotas) + carriedOn(carried, start) - spent), credit };
 }
 
 /** Days are always multiples of 0.5, but float subtraction still yields 9.499999999. */

@@ -69,6 +69,12 @@ export interface LeaveType {
 	 * keep rendering. Deleting a used type would hide them instead (migration 0011).
 	 */
 	active: number;
+	/** Carry-over into the next year (src/domain/carry.ts): most days, 0 = none. */
+	carry_max: number;
+	/** The last month, 1-12, in which leave may start on carried days. */
+	carry_until: number;
+	/** The first year that receives any. */
+	carry_from: number;
 }
 
 export interface LeaveRequest {
@@ -110,8 +116,14 @@ export interface Quota {
 /** One row of the personal dashboard. */
 export interface Balance {
 	type: LeaveType;
+	/** The year's own allowance, without what was carried in. */
 	allotted: number;
+	/** Days carried in from the year before that count now; 0 unless the type carries over. */
+	carried: number;
+	/** Those of them still to be used, and the last date leave may start on to use them. */
+	carriedOpen: { days: number; until: string } | null;
 	used: number;
+	/** `allotted` + `carried` - `used`. */
 	remaining: number;
 }
 

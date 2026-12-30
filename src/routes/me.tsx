@@ -26,7 +26,7 @@ app.get('/me', async (c) => {
 
 	const types = await leaveTypesOf(c);
 	const [balances, entries, holidays, upcoming, byOthers] = await Promise.all([
-		db.balancesFor(c.env.DB, user.email, year, types),
+		db.balancesFor(c.env.DB, user.email, year, types, today),
 		db.listUserLeave(c.env.DB, user.email, year),
 		db.holidaySet(c.env.DB, `${year}-01-01`, `${year}-12-31`),
 		db.listUpcomingFor(c.env.DB, user.email, today),
@@ -88,7 +88,7 @@ app.get('/u/:email', async (c) => {
 	const ownerOrAdmin = viewer.email === subject.email || Boolean(viewer.is_admin);
 	const [entries, balances] = await Promise.all([
 		db.listUserLeave(c.env.DB, subject.email, year),
-		ownerOrAdmin ? db.balancesFor(c.env.DB, subject.email, year, await leaveTypesOf(c)) : Promise.resolve(undefined),
+		ownerOrAdmin ? db.balancesFor(c.env.DB, subject.email, year, await leaveTypesOf(c), today) : Promise.resolve(undefined),
 	]);
 
 	return page(

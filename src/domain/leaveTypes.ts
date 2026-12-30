@@ -22,6 +22,9 @@ export interface LeaveTypeInput {
 	counts_quota: number;
 	sort_order: number;
 	active: number;
+	carry_max: number;
+	carry_until: number;
+	carry_from: number;
 }
 
 export type ParsedType = { ok: true; value: LeaveTypeInput & { code?: string } } | { ok: false; error: Message };
@@ -64,6 +67,16 @@ export function parseLeaveTypeForm(form: Record<string, unknown>, creating: bool
 		return { ok: false, error: msg('flash.typeBadOrder') };
 	}
 
+	// Carry-over (src/domain/carry.ts). A form without these fields means none.
+	const carry = (field: string, otherwise: number) => (text(form[field]) === '' ? otherwise : Number(text(form[field])));
+	const carry_max = carry('carry_max', 0);
+	const carry_until = carry('carry_until', 3);
+	const carry_from = carry('carry_from', 2027);
+	if (!Number.isFinite(carry_max) || carry_max < 0 || carry_max > 365) return { ok: false, error: msg('flash.daysRange') };
+	if (!Number.isInteger(carry_until) || carry_until < 1 || carry_until > 12 || !Number.isInteger(carry_from) || carry_from < 2000 || carry_from > 2100) {
+		return { ok: false, error: msg('flash.typeBadCarry') };
+	}
+
 	return {
 		ok: true,
 		value: {
@@ -75,6 +88,9 @@ export function parseLeaveTypeForm(form: Record<string, unknown>, creating: bool
 			counts_quota: form.counts_quota === '1' ? 1 : 0,
 			sort_order,
 			active: creating || form.active === '1' ? 1 : 0,
+			carry_max: round(carry_max),
+			carry_until,
+			carry_from,
 		},
 	};
 }

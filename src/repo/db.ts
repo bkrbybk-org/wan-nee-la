@@ -8,6 +8,7 @@
 
 import { addDays, bangkokNow } from '../domain/dates.ts';
 import type { LeaveTypeInput } from '../domain/leaveTypes.ts';
+import { carriedInto, carryRule, type Carried } from '../domain/carry.ts';
 import { computeBalances } from '../domain/leave.ts';
 import type { Balance, Holiday, LeaveEntry, LeaveRequest, LeaveType, Quota, User } from '../types.ts';
 
@@ -149,10 +150,10 @@ export async function leaveTypeUsage(db: D1Database): Promise<Map<number, number
 export async function createLeaveType(db: D1Database, t: LeaveTypeInput & { code: string }): Promise<boolean> {
 	const res = await db
 		.prepare(
-			`INSERT OR IGNORE INTO leave_types (code, label_th, label_en, color, default_days, counts_quota, sort_order, active)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+			`INSERT OR IGNORE INTO leave_types (code, label_th, label_en, color, default_days, counts_quota, sort_order, active, carry_max, carry_until, carry_from)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
 		)
-		.bind(t.code, t.label_th, t.label_en, t.color, t.default_days, t.counts_quota, t.sort_order)
+		.bind(t.code, t.label_th, t.label_en, t.color, t.default_days, t.counts_quota, t.sort_order, t.carry_max, t.carry_until, t.carry_from)
 		.run();
 	return (res.meta.changes ?? 0) > 0;
 }
@@ -162,10 +163,11 @@ export async function updateLeaveType(db: D1Database, id: number, t: LeaveTypeIn
 	const res = await db
 		.prepare(
 			`UPDATE leave_types
-			 SET label_th = ?, label_en = ?, color = ?, default_days = ?, counts_quota = ?, sort_order = ?, active = ?
+			 SET label_th = ?, label_en = ?, color = ?, default_days = ?, counts_quota = ?, sort_order = ?, active = ?,
+			     carry_max = ?, carry_until = ?, carry_from = ?
 			 WHERE id = ?`,
 		)
-		.bind(t.label_th, t.label_en, t.color, t.default_days, t.counts_quota, t.sort_order, t.active, id)
+		.bind(t.label_th, t.label_en, t.color, t.default_days, t.counts_quota, t.sort_order, t.active, t.carry_max, t.carry_until, t.carry_from, id)
 		.run();
 	return (res.meta.changes ?? 0) > 0;
 }
@@ -1167,13 +1169,78 @@ export async function markSubscriptionSeen(db: D1Database, endpoint: string): Pr
 // Composites
 // ---------------------------------------------------------------------------
 
+/**
+ * Days carried into `year`, per person per leave type; for one person when
+ * `email` is given. Nobody and no queries while no type carries over, and for a
+ * year that has not begun (src/domain/carry.ts says why).
+ */
+export async function carriedForYear(
+	db: D1Database,
+	types: readonly LeaveType[],
+	year: number,
+	today: string,
+	email?: string,
+): Promise<Map<string, Map<number, Carried>>> {
+	const carrying = year > Number(today.slice(0, 4)) ? [] : types.filter((t) => carryRule(t, year));
+	if (carrying.length === 0) return new Map();
+
+	const first = Math.min(...carrying.map((t) => t.carry_from)) - 1;
+	const [quotas, taken] = await Promise.all([
+		db
+			.prepare('SELECT * FROM quotas WHERE year BETWEEN ?1 AND ?2 AND (?3 IS NULL OR user_email = ?3)')
+			.bind(first, year - 1, email ?? null)
+			.all<Quota>(),
+		db
+			.prepare(
+				`SELECT user_email, leave_type_id, substr(start_date, 1, 7) AS month, SUM(days_total) AS days
+				   FROM leave_requests
+				  WHERE status = 'confirmed' AND start_date BETWEEN ?1 AND ?2 AND (?3 IS NULL OR user_email = ?3)
+				  GROUP BY user_email, leave_type_id, month`,
+			)
+			.bind(`${first}-01-01`, `${year}-12-31`, email ?? null)
+			.all<{ user_email: string; leave_type_id: number; month: string; days: number }>(),
+	]);
+
+	const rows = new Map<string, Quota[]>();
+	for (const q of quotas.results ?? []) rows.set(q.user_email, [...(rows.get(q.user_email) ?? []), q]);
+	const months = new Map<string, Map<string, number>>();
+	const key = (who: string, typeId: number) => `${who}\u0000${typeId}`;
+	for (const r of taken.results ?? []) {
+		const k = key(r.user_email, r.leave_type_id);
+		months.set(k, (months.get(k) ?? new Map<string, number>()).set(r.month, r.days));
+	}
+
+	// Nobody without an allowance row in an earlier year has anything to carry.
+	const all = new Map<string, Map<number, Carried>>();
+	for (const [who, own] of rows) {
+		const mine = new Map<number, Carried>();
+		for (const type of carrying) {
+			const carried = carriedInto(type, year, own, months.get(key(who, type.id)) ?? new Map());
+			if (carried) mine.set(type.id, carried);
+		}
+		all.set(who, mine);
+	}
+	return all;
+}
+
+/** One person's year: allowance rows, days taken and days carried in. What every balance is made from. */
+export async function yearOf(db: D1Database, email: string, year: number, types: readonly LeaveType[], today: string) {
+	const [quotas, used, carried] = await Promise.all([
+		listQuotas(db, email, year),
+		usedByType(db, email, year),
+		carriedForYear(db, types, year, today, email),
+	]);
+	return { quotas, used, carried: carried.get(email) ?? new Map<number, Carried>() };
+}
+
 /** Everything the personal dashboard needs, in one place. */
 export async function balancesFor(
 	db: D1Database,
 	email: string,
 	year: number,
 	types: readonly LeaveType[],
+	today: string,
 ): Promise<Balance[]> {
-	const [quotas, used] = await Promise.all([listQuotas(db, email, year), usedByType(db, email, year)]);
-	return computeBalances(types, quotas, used);
+	const { quotas, used, carried } = await yearOf(db, email, year, types, today);
+	return computeBalances(types, quotas, used, carried, today);
 }

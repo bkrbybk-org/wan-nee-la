@@ -361,16 +361,17 @@ paths:
                           type: array
                           items:
                             type: object
-                            required: [leaveType, label, countsQuota, allotted, used, remaining]
+                            required: [leaveType, label, countsQuota, allotted, carried, used, remaining]
                             properties:
                               leaveType: { type: string, description: The leave type's stable code., examples: [annual] }
                               label: { type: string, description: Its English label, as an admin set it. }
                               countsQuota:
                                 type: boolean
                                 description: False when the type has no allowance; `remaining` is then meaningless.
-                              allotted: { type: number }
+                              allotted: { type: number, description: The year's own allowance. }
+                              carried: { type: number, description: "Days carried over from the year before that count today; 0 unless the type carries over." }
                               used: { type: number, description: Days taken, charged to the year the booking starts in. }
-                              remaining: { type: number }
+                              remaining: { type: number, description: '`allotted` + `carried` - `used`.' }
               example:
                 year: 2026
                 people:
@@ -381,6 +382,7 @@ paths:
                         label: Annual
                         countsQuota: true
                         allotted: 10
+                        carried: 0
                         used: 4
                         remaining: 6
         '400':

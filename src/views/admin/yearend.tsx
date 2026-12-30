@@ -1,3 +1,4 @@
+import { carryRule } from '../../domain/carry.ts';
 import { formatDays, shortDate } from '../../domain/dates.ts';
 import type { LeaveType, User } from '../../types.ts';
 import type { NotificationRun } from '../../repo/db.ts';
@@ -25,8 +26,9 @@ export interface YearEndProps {
 
 /**
  * Who still has annual leave unbooked, and the November reminder that tells
- * them. Unused days do not carry over, so this is the page to open in the
- * autumn: who to nudge, and whether the app already has.
+ * them. Unused days are lost at New Year unless the type carries some over, so
+ * this is the page to open in the autumn: who to nudge, and whether the app
+ * already has.
  */
 export function AdminYearEndPage(props: YearEndProps) {
 	const { user, version, year, minYear, maxYear, error, notice } = props;
@@ -57,6 +59,7 @@ function YearEndBody({ year, thisYear, type, rows, pushCounts, reminder }: YearE
 	const typeName = lang === 'th' ? type.label_th : type.label_en;
 	const owed = rows.filter((r) => r.left > 0);
 	const total = owed.reduce((n, r) => n + r.left, 0);
+	const rule = carryRule(type, year + 1);
 	const when = (r: NotificationRun) => shortDate(r.sent_at.slice(0, 10), lang);
 
 	return (
@@ -98,7 +101,10 @@ function YearEndBody({ year, thisYear, type, rows, pushCounts, reminder }: YearE
 
 			<section class="card">
 				<h2>{t('admin.yearEndHead', { type: typeName, year })}</h2>
-				<p class="muted">{t('admin.yearEndHelp', { year })}</p>
+				<p class="muted">
+					{t('admin.yearEndHelp', { year })}{' '}
+					{rule ? t('admin.yearEndCarry', { max: formatDays(rule.max), next: year + 1, date: shortDate(rule.until, lang) }) : t('admin.yearEndNoCarry')}
+				</p>
 				<p data-yearend-total>
 					{owed.length ? t('admin.yearEndTotal', { people: owed.length, active: rows.length, days: formatDays(total) }) : t('admin.yearEndNone')}
 				</p>

@@ -1,4 +1,5 @@
 import { formatDays } from '../../domain/dates.ts';
+import { carriedOn, type Carried } from '../../domain/carry.ts';
 import { allottedFor } from '../../domain/leave.ts';
 import type { LeaveType, Quota, User } from '../../types.ts';
 import type { AuditRow } from '../../repo/db.ts';
@@ -21,6 +22,9 @@ export interface PeopleProps {
 	quotas: Quota[];
 	/** Days taken per person per type in `year`, confirmed bookings only. */
 	used: Map<string, Map<number, number>>;
+	/** Days carried into `year`, for the types that carry over. */
+	carried: Map<string, Map<number, Carried>>;
+	today: string;
 	pushCounts: Map<string, number> | null;
 	error?: string;
 	notice?: string;
@@ -48,7 +52,7 @@ export function AdminPeoplePage(props: PeopleProps) {
 	);
 }
 
-function PeopleBody({ year, users, types, quotas, used, pushCounts }: PeopleProps) {
+function PeopleBody({ year, users, types, quotas, used, carried, today, pushCounts }: PeopleProps) {
 	const t = useT();
 	const lang = useLang();
 	// Only types that can still be booked: a retired type's rows stay in the
@@ -56,8 +60,10 @@ function PeopleBody({ year, users, types, quotas, used, pushCounts }: PeopleProp
 	const offered = types.filter((type) => type.active);
 	const typeName = (type: LeaveType) => (lang === 'th' ? type.label_th : type.label_en);
 	// The same helper the booking check uses, so a year nobody has set shows the
-	// number that will actually be enforced rather than a zero.
-	const quotaFor = (email: string, type: LeaveType) => allottedFor(type, quotas.filter((q) => q.user_email === email));
+	// number that will actually be enforced rather than a zero. Carried days
+	// that count today are in it, as they are in the person's own balance.
+	const quotaFor = (email: string, type: LeaveType) =>
+		allottedFor(type, quotas.filter((q) => q.user_email === email)) + carriedOn(carried.get(email)?.get(type.id), today);
 	// Active people first, then those who have left; each group by name.
 	const rows = [...users].sort((a, b) => b.active - a.active || a.display_name.localeCompare(b.display_name));
 
@@ -174,6 +180,8 @@ export interface PersonProps {
 	maxYear: number;
 	types: LeaveType[];
 	quotas: Quota[];
+	/** Days carried into `year`, per type. */
+	carried?: ReadonlyMap<number, Carried>;
 	pushCount: number | null;
 	/** The latest changes someone else made to this person's leave. */
 	byOthers: AuditRow[];
@@ -203,12 +211,18 @@ export function AdminPersonPage(props: PersonProps) {
 	);
 }
 
-function PersonBody({ subject, year, types, quotas, pushCount }: PersonProps) {
+function PersonBody({ subject, year, types, quotas, carried, pushCount }: PersonProps) {
 	const t = useT();
 	const lang = useLang();
 	const offered = types.filter((type) => type.active);
 	const typeName = (type: LeaveType) => (lang === 'th' ? type.label_th : type.label_en);
 	const base = `/admin/people/${encodeURIComponent(subject.email)}`;
+	// The field is the year's own allowance; what was carried in comes on top.
+	const support = (type: LeaveType) => {
+		if (!type.counts_quota) return t('admin.noAllowance');
+		const into = carried?.get(type.id);
+		return into && into.days > 0 ? t('admin.plusCarried', { days: formatDays(into.days), year: year - 1 }) : undefined;
+	};
 	return (
 		<section class="card">
 			<div class="person-head">
@@ -233,7 +247,7 @@ function PersonBody({ subject, year, types, quotas, pushCount }: PersonProps) {
 							min="0"
 							max="365"
 							class="quota-cell"
-							support={type.counts_quota ? undefined : t('admin.noAllowance')}
+							support={support(type)}
 						/>
 					))}
 				</div>

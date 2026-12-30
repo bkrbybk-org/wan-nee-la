@@ -77,7 +77,7 @@ as the main checkout.
 npm run typecheck && npm run lint && npm test
 ```
 
-`npm test` runs twelve suites — date arithmetic, booking rules, the LINE digest,
+`npm test` runs thirteen suites — date arithmetic, booking rules, carry-over, the LINE digest,
 Web Push against RFC 8291's worked example, sending the digest, database writes
 that two people make at once, holiday-list parsing, the leave
 reports behind the HR export, the development sign-in bypass, migration
@@ -136,6 +136,20 @@ curl "http://127.0.0.1:8787/cdn-cgi/local/scheduled"
 
 It logs one JSON line per job. On a weekend or a public holiday that line says
 so rather than sending — which is the expected result, not a failure.
+
+## Carrying unused leave into the next year
+
+Off: unused days are lost at New Year. To change that, open a leave type under
+`/admin/types` and set **Carry-over of unused days**: the most days one person may
+take along (0 is off), the month they must be used by, and the first year that
+receives any. No deploy is needed.
+
+- Days arrive on 1 January, not before: until then the old year can still be booked.
+- They are used before the year's own days, pay only for leave that *starts* by the
+  end of that month, and do not carry on a second time.
+- Someone who had no allowance in the old year, such as a newcomer, carries nothing.
+- Nothing is stored, so a change to the rule changes every year since the first one,
+  and turning it off takes away days people may already have used.
 
 ## Deploying
 
@@ -268,8 +282,8 @@ appear in that response; there, an address is input only.
 days that cost nobody a day of leave, and the only feed here about no person at
 all.
 
-`GET /api/v1/balances?year=&user=` returns entitlement, days taken and days
-remaining per person per leave type. **Admins and service tokens only** — how
+`GET /api/v1/balances?year=&user=` returns entitlement, days carried over, days
+taken and days remaining per person per leave type. **Admins and service tokens only** — how
 much sick leave a colleague has used is not company-wide reading. Your own
 balances are on `/me`.
 

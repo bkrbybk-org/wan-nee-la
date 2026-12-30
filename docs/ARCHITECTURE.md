@@ -48,7 +48,7 @@ Two zone-level layers run at the edge **before** Access, so they see anonymous t
 
 ## Data model (D1)
 
-Twelve migrations, applied in order; `0010` removed the unused unpaid leave type and changed data only, `0011` added `leave_types.active`, and `0012` indexes the audit trail by whose booking it was. This is the schema they produce — checked against a database with all of them applied, not written from memory.
+Thirteen migrations, applied in order; `0010` removed the unused unpaid leave type and changed data only, `0011` added `leave_types.active`, `0012` indexes the audit trail by whose booking it was, and `0013` added the carry-over rule. This is the schema they produce — checked against a database with all of them applied, not written from memory.
 
 Which have run is recorded in the database itself, in `applied_migrations (name, applied_at)`, written by `scripts/migrate.mjs` in the same script as each file it applies. It is not in the block below because no migration creates it: the runner does, on first use.
 
@@ -72,7 +72,10 @@ CREATE TABLE leave_types (
   default_days  REAL NOT NULL,             -- seeds new quota rows only
   counts_quota  INTEGER NOT NULL DEFAULT 1,-- planned medical is 0
   sort_order    INTEGER NOT NULL DEFAULT 0,
-  active        INTEGER NOT NULL DEFAULT 1 -- 0 = retired: not bookable, history kept (0011)
+  active        INTEGER NOT NULL DEFAULT 1,-- 0 = retired: not bookable, history kept (0011)
+  carry_max     REAL NOT NULL DEFAULT 0,   -- most unused days carried into the next year; 0 = none (0013)
+  carry_until   INTEGER NOT NULL DEFAULT 3,-- last month leave may start in on them, 1-12
+  carry_from    INTEGER NOT NULL DEFAULT 2027 -- first year that receives any
 );
 
 CREATE TABLE quotas (
@@ -155,6 +158,8 @@ Two notes on things that used to be documented here and were not true. There is 
 `days_total` is always recomputed on the server from `start_date`/`end_date`/halves minus weekends minus `holidays`. Client-submitted totals are ignored.
 
 Leave is charged to the year its **start date** falls in. `usedByType` and the booking check agree on that, and a booking spanning New Year draws entirely from its first year. Quota rows exist only for years someone has signed in during, so `allottedFor` falls back to the type's `default_days` where a row is missing; an explicit row, including a deliberate 0, always wins. An edit credits the booking's own days back only when it already starts in the year being checked — otherwise a booking moved across New Year would be measured against a balance inflated by its own size (ISSUES.md #36).
+
+**Carry-over** (`src/domain/carry.ts`) is a rule per leave type, off by default, and derived rather than stored: `carriedInto` walks from the rule's first year to the one asked for, because what is left of a year's own allowance depends on how much of it carried days paid for. `carriedForYear` in the repo fetches what that needs in two queries, and in none while no type carries over. Days count from 1 January of the receiving year, for bookings that start by the use-by date; after it, only those already used stay in the balance. They come only from a year with an explicit quota row, since the `default_days` fallback would hand a newcomer days from before they joined. `leftFor` in `src/domain/leave.ts` is what both the save and the form's preview ask, and it withholds the usual credit from an edit that moves a booking past the use-by date.
 
 Self-serve model (owner's decision): a POST creates a `confirmed` row directly. No approver, no pending state. Overlap with an existing confirmed request for the same user is rejected.
 
@@ -470,4 +475,4 @@ Delete is offered only for a type with no bookings in any status, and the `DELET
 
 ## Non-goals (v1)
 
-Approval workflow, carry-over quota, attachments/medical certs, half-hour granularity, per-team filtering, a payroll integration (`/admin/export.csv` is a file an admin downloads; nothing is pushed to a payroll system).
+Approval workflow, attachments/medical certs, half-hour granularity, per-team filtering, a payroll integration (`/admin/export.csv` is a file an admin downloads; nothing is pushed to a payroll system).

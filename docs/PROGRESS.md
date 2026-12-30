@@ -52,7 +52,7 @@ src/client/    progressive enhancement only (booking preview, dialogs, drag,
                ripple, push subscription)
 ```
 
-Twelve migrations, applied in order; `migrations/0012` is the newest — an index on the audit trail by whose booking it was, for My leave's "Booked for you by" marks. `0011` added `leave_types.active`, so a type with bookings can be retired rather than deleted (#39). Each database records which have run in an `applied_migrations` table, and `scripts/migrate.mjs` (`db:init`, `db:init:remote`) runs only the rest, so a second run is a no-op rather than the failure on `0003` it used to be ([ISSUES.md](ISSUES.md) #24). `npm run db:status:remote` lists production's.
+Thirteen migrations, applied in order; `migrations/0013` is the newest — the carry-over rule on `leave_types`, off. `0012` is an index on the audit trail by whose booking it was, for My leave's "Booked for you by" marks. `0011` added `leave_types.active`, so a type with bookings can be retired rather than deleted (#39). Each database records which have run in an `applied_migrations` table, and `scripts/migrate.mjs` (`db:init`, `db:init:remote`) runs only the rest, so a second run is a no-op rather than the failure on `0003` it used to be ([ISSUES.md](ISSUES.md) #24). `npm run db:status:remote` lists production's.
 
 The rule that keeps this honest: **the server computes and validates everything.** `days_total` is never read from a request; the booking form's live preview asks the server rather than reimplementing the rules; drag-to-move submits to the same endpoint the edit page uses, so one set of validations covers every path.
 
@@ -154,12 +154,13 @@ Two consequences worth remembering:
 
 ## Verification
 
-**1,243 automated assertions**, all green. CI runs them, and lint, on every pull request, every push to `main` and once a day; `npm run ship` deploys only a commit it has passed.
+**1,306 automated assertions**, all green. CI runs them, and lint, on every pull request, every push to `main` and once a day; `npm run ship` deploys only a commit it has passed.
 
 | Suite | Assertions | Covers |
 | --- | --- | --- |
 | `test-dates.mjs` | 114 | Bangkok boundary, half-days, weekends, holidays, month grids |
 | `test-leave.mjs` | 180 | Booking rules, an overdrawn edit that adds no days, display names kept to one line, balances and the per-year allowance fallback, retired types, the admin leave-type form, calendar placement, note visibility, the rejected-booking draft codec |
+| `test-carry.mjs` | 49 | Carry-over: what comes into a year and what it pays for, edits across the use-by date, the form, and the rows it is worked out from |
 | `test-line.mjs` | 52 | Webhook signature and body limit, group-id extraction, daily and week-ahead digest text, the cron's weekdays by name |
 | `test-push.mjs` | 55 | RFC 8291 encryption against the spec's worked example, VAPID token and signature, the `วันนี้ … ลา` and week-ahead titles, the notice a booking's owner gets when someone else changes it, the year-end reminder, which hosts a subscription may point at |
 | `test-holidays.mjs` | 45 | Parsing a pasted holiday list, and its bounds; what an import would change; the reminder to enter next year's |
@@ -170,7 +171,7 @@ Two consequences worth remembering:
 | `test-ship.mjs` | 44 | What `ship` refuses to deploy: a commit CI has not passed, packages other than the ones it tested, a config that opens a way round Access |
 | `test-migrate.mjs` | 29 | Migration tracking: the generated SQL on SQLite, then `migrate.mjs` itself through wrangler — applied twice, a legacy database refused and then baselined |
 | `test-i18n.mjs` | 27 | Lookup, placeholders, plurals, and the catalogue's own health |
-| `smoke.mjs` | 578 | The HTTP layer — see below |
+| `smoke.mjs` | 592 | The HTTP layer — see below |
 | `test-browser.mjs` | 94 | Nine screenshots compared with per-platform references (the month on a phone, light, dark and in Thai, and a laptop; the booking dialog, My leave and a booking's page on a laptop; the admin People page on both), and axe-core's WCAG 2.1 A/AA rules on nine pages, failing on anything serious — then the calendar's own script in headless Chrome: the phone's day card, tapping and swiping it, what a screen reader is told, the folding Book button, the days-off-by-month chart, the busy-day count, the card staying on screen under both banners, the month swipe, the notification invitation, the entry popup, drag-to-move, remove and undo, booking from an empty day and the button held when the allowance cannot cover it, the narrower weekend columns with the bars still on their days, the phone's folded Upcoming (four days shown, today's hidden group not counted) and its colour key, the phone's Today card, dragging across days to book them, the Thai interface |
 | `check-openapi.mjs` | — | Each of the 44 routes is either documented in `openapi.yaml` or deliberately listed as not, and the API Shield 3.0.3 copy still builds from it, and its validation fingerprint moves only when validation does |
 
@@ -200,7 +201,6 @@ What follows is decisions, unfinished configuration, accepted trade-offs and deb
 - **How the uptime monitor gets past Access** ([ISSUES.md](ISSUES.md) #18). The workflow is built; it needs `HEALTH_URL`, and either a Bypass rule on `/health` or a service token.
 - **LINE cost is unverified** (#2). Billing is per group member: a 20-person group is up to ~520 messages a month, and the Thai free plan is about 300 (checked 2026-10-18, secondary sources). Check the allowance in the OA Manager before switching it on. Browser notifications cost nothing and are already built, which may make this moot.
 - **The zone rewrites security headers** (#13). Confirmed in production on 2026-08-26: the Worker sends `X-Frame-Options: DENY` and the edge delivers `SAMEORIGIN`. Mitigated — the CSP's `frame-ancestors 'none'` arrives intact and browsers prefer it — but it means the zone can override anything the Worker sets. Owner's call whether to change the zone rule.
-- **Carry-over of unused leave** into the next year. An explicit v1 non-goal, **due now**, since January is a week away and the rule would affect balances retroactively.
 
 ### Accepted
 
@@ -233,11 +233,10 @@ Dependencies are clean: `npm audit` reports none after the 2026-12-24 round (#48
 
 [PLAN.md](PLAN.md) is the full backlog, with an owner and a reason per item. The short version:
 
-1. **Owner** — decide carry-over before 1 January (PLAN 5.7).
-2. **Owner** — `HEALTH_URL` plus a Bypass rule or service token, so the uptime monitor starts (#18).
-3. **Owner** — retire Personal leave from `/admin`, if still wanted (#39).
-4. **Owner** — a rate-limiting rule on `/api/v1/*` (PLAN 3.4).
-5. LINE (#2), only if browser notifications turn out not to be enough.
+1. **Owner** — `HEALTH_URL` plus a Bypass rule or service token, so the uptime monitor starts (#18).
+2. **Owner** — retire Personal leave from `/admin`, if still wanted (#39).
+3. **Owner** — a rate-limiting rule on `/api/v1/*` (PLAN 3.4).
+4. LINE (#2), only if browser notifications turn out not to be enough.
 
 Features — iCal, team grouping, coverage scoped to a team — are in PLAN.md section 5. None are needed for the app to do its job.
 
@@ -247,7 +246,8 @@ Features — iCal, team grouping, coverage scoped to a team — are in PLAN.md s
 
 - Self-serve booking. No approval workflow, no pending state. — owner
 - Email addresses stay out of the calendar feed, but `/api/v1/leave/by-date` carries them (2026-09-21) — owner. An integration needs a stable identifier for a person; a display name is neither. The exception is that one endpoint, and it is readable by any signed-in colleague.
-- Per-type annual quota (annual / sick / personal). No carry-over in v1. — owner
+- Per-type annual quota (annual / sick / personal). — owner
+- Carry-over is configurable per leave type and switched off (2026-12-30): unused days are lost at New Year until an admin says otherwise. — owner
 - Unpaid leave removed (migration 0010). Seeded from the start and never booked once in production; the migration refuses to delete a type that has bookings, because the entry query inner-joins leave_types and an orphaned request would silently vanish rather than error. — owner
 - Deactivated users disappear from the calendar, feed and digest; their history stays for admins. Those three surfaces answer "who of us is out", and a former employee is not.
 - The digest is plain text, not a Flex bubble: a Flex payload is a second thing that can be rejected at 09:00 with nobody watching, and costs the same under per-member billing.
@@ -271,6 +271,8 @@ Features — iCal, team grouping, coverage scoped to a team — are in PLAN.md s
 - The daily digest runs at 09:00, Mon–Fri, and stays silent on days nobody is away. Its push title is Thai only and names people rather than counting them — a lock screen gives it one line, and the names are the message.
 
 ## Change log
+
+- **2026-12-30** — Carry-over of unused leave, as a rule each leave type may have under `/admin/types`: the most days, the month to use them by, and the first year that receives any (migration 0013). Off, so no balance changes. When on, My leave shows what came in and by when to use it, and the booking check, the form's preview, the roster, the unused-leave report, November's reminder and `/api/v1/balances` (a new `carried` field) all count it.
 
 - **2026-12-25** — CI tests a change before it is live, not after. `npm run ship` asks GitHub whether CI passed on the commit being deployed instead of running the suites again, `main` accepts only commits with green checks, the suites also run every morning, and a daily workflow asks the edge whether API Shield still enforces the schema. CI also refuses tracked `.env`, `.dev.vars.*` and key files. No app code changed and nothing was deployed.
 

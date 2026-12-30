@@ -10,6 +10,7 @@
  * inside the span.
  */
 
+import { carriedOn, type Carried } from './carry.ts';
 import { countLeaveDays } from './dates.ts';
 import { allottedFor, round } from './leave.ts';
 import type { LeaveEntry, LeaveType, Quota, User } from '../types.ts';
@@ -99,6 +100,7 @@ export function monthlyDays(entries: readonly LeaveEntry[], year: number, holida
 export interface UnusedRow {
 	email: string;
 	name: string;
+	/** The year's allowance, with any carried days that count on the report's date. */
 	allotted: number;
 	/** Confirmed leave of the type starting in the year, taken or still ahead. */
 	booked: number;
@@ -119,11 +121,13 @@ export function unusedLeave(
 	type: LeaveType,
 	quotas: readonly Quota[],
 	used: ReadonlyMap<string, ReadonlyMap<number, number>>,
+	carried: ReadonlyMap<string, ReadonlyMap<number, Carried>> = new Map(),
+	on = '',
 ): UnusedRow[] {
 	return users
 		.filter((u) => u.active)
 		.map((u) => {
-			const allotted = allottedFor(type, quotas.filter((q) => q.user_email === u.email));
+			const allotted = allottedFor(type, quotas.filter((q) => q.user_email === u.email)) + carriedOn(carried.get(u.email)?.get(type.id), on);
 			const booked = used.get(u.email)?.get(type.id) ?? 0;
 			return { email: u.email, name: u.display_name, allotted, booked, left: round(allotted - booked) };
 		})

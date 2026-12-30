@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { bangkokNow, isValidDate } from '../domain/dates.ts';
-import { allottedFor, bookingVersion, fieldForError, parseBooking, parseHalf, round, validateBooking, type BookingInput } from '../domain/leave.ts';
+import { bookingVersion, fieldForError, leftFor, parseBooking, parseHalf, validateBooking, type BookingInput } from '../domain/leave.ts';
 import { toLang } from '../i18n/strings.ts';
 import * as db from '../repo/db.ts';
 import { EditPage } from '../views/edit.tsx';
@@ -48,32 +48,21 @@ async function buildBookingContext(
 	// days and then recorded against next year's, and neither year was right.
 	// Spending this year's allowance stopped you booking next year's.
 	const year = Number(parsed.startDate.slice(0, 4));
-	const [types, existing, quotas, used, holidays] = await Promise.all([
+	const [types, existing, holidays] = await Promise.all([
 		db.listLeaveTypes(env.DB),
 		db.confirmedRanges(env.DB, email),
-		db.listQuotas(env.DB, email, year),
-		db.usedByType(env.DB, email, year),
 		// Holidays are looked up across the request's own range rather than the
 		// whole year — a booking can legitimately cross into next year.
 		db.holidaySet(env.DB, parsed.startDate, parsed.endDate),
 	]);
+	const drawn = await db.yearOf(env.DB, email, year, types, today);
 
 	const remaining = new Map<number, number>();
 	let credit: { typeId: number; days: number } | undefined;
 	for (const t of types) {
-		const allotted = allottedFor(t, quotas);
-		let spent = used.get(t.id) ?? 0;
-		// Credit the booking's own days back only if they were counted in this
-		// year to begin with. `used` is the total for the year the booking now
-		// starts in; an edit that moves it across New Year was never part of that
-		// total, and subtracting it anyway handed the moved booking a free
-		// allowance exactly its own size — 13 days accepted against a 10-day
-		// quota, before this check existed.
-		if (replacing && replacing.leave_type_id === t.id && Number(replacing.start_date.slice(0, 4)) === year) {
-			spent = round(spent - replacing.days_total);
-			credit = { typeId: t.id, days: replacing.days_total };
-		}
-		remaining.set(t.id, round(allotted - spent));
+		const own = leftFor(t, parsed.startDate, drawn, replacing);
+		if (own.credit > 0) credit = { typeId: t.id, days: own.credit };
+		remaining.set(t.id, own.left);
 	}
 
 	return {
@@ -190,7 +179,7 @@ app.get('/leave/:id/edit', async (c) => {
 	// happened to it.
 	const year = Number(entry.start_date.slice(0, 4));
 	const [balances, coverage, history, users] = await Promise.all([
-		db.balancesFor(c.env.DB, entry.user_email, year, types),
+		db.balancesFor(c.env.DB, entry.user_email, year, types, today),
 		db.coverageInRange(c.env.DB, entry.start_date, entry.end_date, entry.user_email, entry.id),
 		db.auditForLeave(c.env.DB, entry.id),
 		db.listUsers(c.env.DB),

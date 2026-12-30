@@ -1,5 +1,5 @@
 import type { Child } from 'hono/jsx';
-import { describeRange, formatDays } from '../domain/dates.ts';
+import { describeRange, formatDays, shortDate } from '../domain/dates.ts';
 import type { Balance, LeaveEntry } from '../types.ts';
 import { ChevronLeftIcon, ChevronRightIcon, DeleteIcon } from './icons.tsx';
 import { useLang, useT } from '../i18n/context.tsx';
@@ -91,7 +91,8 @@ export function BalanceCard({ b }: { b: Balance }) {
 	const t = useT();
 	const lang = useLang();
 	const over = b.type.counts_quota && b.remaining < 0;
-	const pct = b.allotted > 0 ? Math.min(100, (b.used / b.allotted) * 100) : over ? 100 : 0;
+	const allotted = b.allotted + b.carried;
+	const pct = allotted > 0 ? Math.min(100, (b.used / allotted) * 100) : over ? 100 : 0;
 	return (
 		<div class={`balance-card ${over ? 'over' : ''}`}>
 			<div class="balance-top">
@@ -104,10 +105,16 @@ export function BalanceCard({ b }: { b: Balance }) {
 						{formatDays(Math.abs(b.remaining))}
 						<span class="unit">{over ? t('me.daysOver', { count: -b.remaining }) : t('me.daysLeft', { count: b.remaining })}</span>
 					</div>
-					<div class="meter" role="img" aria-label={t('me.meterLabel', { used: formatDays(b.used), allotted: formatDays(b.allotted) })}>
+					<div class="meter" role="img" aria-label={t('me.meterLabel', { used: formatDays(b.used), allotted: formatDays(allotted) })}>
 						<span class="meter-fill" style={`width: ${pct}%; --chip: ${b.type.color}`} />
 					</div>
-					<div class="balance-sub muted">{t('me.usedOf', { used: formatDays(b.used), allotted: formatDays(b.allotted) })}</div>
+					<div class="balance-sub muted">{t('me.usedOf', { used: formatDays(b.used), allotted: formatDays(allotted) })}</div>
+					{b.carried > 0 ? (
+						<div class="balance-sub muted" data-carried>
+							{t('me.carried', { days: formatDays(b.carried) })}
+							{b.carriedOpen ? ` · ${t('me.carriedUse', { days: formatDays(b.carriedOpen.days), date: shortDate(b.carriedOpen.until, lang) })}` : ''}
+						</div>
+					) : null}
 				</>
 			) : (
 				<>

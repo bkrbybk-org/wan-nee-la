@@ -1,6 +1,6 @@
-import { formatDays } from '../../domain/dates.ts';
+import { formatDays, monthName } from '../../domain/dates.ts';
 import type { LeaveType, User } from '../../types.ts';
-import { TextField } from '../fields.tsx';
+import { SelectField, TextField } from '../fields.tsx';
 import { AskOnceDelete } from '../parts.tsx';
 import { EditIcon } from '../icons.tsx';
 import { useLang, useT } from '../../i18n/context.tsx';
@@ -12,6 +12,7 @@ export interface TypesProps {
 	types: LeaveType[];
 	/** Bookings per type id, any status. A type with none is the only kind that can be deleted. */
 	usage: Map<number, number>;
+	today: string;
 	error?: string;
 	notice?: string;
 }
@@ -28,7 +29,7 @@ export function AdminTypesPage(props: TypesProps) {
 	);
 }
 
-function TypesBody({ types, usage }: TypesProps) {
+function TypesBody({ types, usage, today }: TypesProps) {
 	const t = useT();
 	const lang = useLang();
 	const typeName = (type: LeaveType) => (lang === 'th' ? type.label_th : type.label_en);
@@ -48,7 +49,8 @@ function TypesBody({ types, usage }: TypesProps) {
 									<span class="mono muted">{type.code}</span>
 									{type.active ? null : <span class="tag">{t('admin.retired')}</span>}
 									<span class="type-facts muted">
-										{type.counts_quota ? t('admin.defaultDaysN', { n: formatDays(type.default_days) }) : t('admin.noAllowance')} · {t('admin.bookings', { n: booked, count: booked })}
+										{type.counts_quota ? t('admin.defaultDaysN', { n: formatDays(type.default_days) }) : t('admin.noAllowance')}
+										{type.counts_quota && type.carry_max > 0 ? ` · ${t('admin.carriesN', { n: formatDays(type.carry_max) })}` : ''} · {t('admin.bookings', { n: booked, count: booked })}
 									</span>
 									{/* A pencil, as on People: the row's one way to edit. */}
 									<span class="icon-btn type-edit" aria-hidden="true">
@@ -58,7 +60,7 @@ function TypesBody({ types, usage }: TypesProps) {
 								</summary>
 								<form method="post" action="/admin/type" class="type-form">
 									<input type="hidden" name="id" value={String(type.id)} />
-									<TypeFields type={type} />
+									<TypeFields type={type} today={today} />
 									<label class="checkline">
 										<input type="checkbox" name="active" value="1" checked={!!type.active} /> {t('admin.offered')}
 									</label>
@@ -84,7 +86,7 @@ function TypesBody({ types, usage }: TypesProps) {
 				<summary class="btn text">{t('admin.addType')}</summary>
 				<form method="post" action="/admin/type" class="type-form">
 					<TextField id="type-code" name="code" label={t('admin.typeCode')} maxlength={24} required support={t('admin.typeCodeHelp')} class="type-code" />
-					<TypeFields />
+					<TypeFields today={today} />
 					<button type="submit" class="btn tonal">{t('admin.add')}</button>
 				</form>
 			</details>
@@ -93,9 +95,14 @@ function TypesBody({ types, usage }: TypesProps) {
 }
 
 /** The editable half of a leave type, shared by the add form and each row's edit form. */
-function TypeFields({ type }: { type?: LeaveType }) {
+function TypeFields({ type, today }: { type?: LeaveType; today: string }) {
 	const t = useT();
+	const lang = useLang();
 	const key = type ? String(type.id) : 'new';
+	const carries = type && type.carry_max > 0 ? type : null;
+	// What someone turning it on most likely means: early in a year, last year's
+	// days into this one; later on, this year's into the next.
+	const firstYear = carries?.carry_from ?? Number(today.slice(0, 4)) + (Number(today.slice(5, 7)) > 6 ? 1 : 0);
 	return (
 		<>
 			<TextField id={`type-th-${key}`} name="label_th" label={t('admin.labelTh')} value={type?.label_th} maxlength={40} required />
@@ -130,6 +137,27 @@ function TypeFields({ type }: { type?: LeaveType }) {
 			<label class="checkline">
 				<input type="checkbox" name="counts_quota" value="1" checked={type ? !!type.counts_quota : true} /> {t('admin.countsQuota')}
 			</label>
+			<fieldset class="carry-fields">
+				<legend class="muted">{t('admin.carry')}</legend>
+				<TextField
+					id={`type-carry-${key}`}
+					name="carry_max"
+					label={t('admin.carryMax')}
+					type="number"
+					value={formatDays(type?.carry_max ?? 0)}
+					step="0.5"
+					min="0"
+					max="365"
+					class="quota-cell"
+				/>
+				<SelectField id={`type-carry-until-${key}`} name="carry_until" label={t('admin.carryUntil')}>
+					{Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+						<option value={String(m)} selected={m === (type?.carry_until ?? 3)}>{monthName(m, lang)}</option>
+					))}
+				</SelectField>
+				<TextField id={`type-carry-from-${key}`} name="carry_from" label={t('admin.carryFrom')} type="number" value={String(firstYear)} step="1" min="2000" max="2100" class="quota-cell" />
+				<p class="tf-support">{t('admin.carryHelp')}</p>
+			</fieldset>
 		</>
 	);
 }

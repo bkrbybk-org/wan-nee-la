@@ -2,9 +2,10 @@
  * The year-end reminder: in November, everyone with annual leave still
  * unbooked is told how much, in their own language.
  *
- * Unused days do not move into the next year in this app — there is no
- * carry-over (PLAN 5.7) — so the cheapest fix for leave lost in January is
- * saying so while there are still weeks to book it.
+ * Unused days are lost at New Year, apart from those the type carries over
+ * (src/domain/carry.ts; none unless an admin set it), so the cheapest fix is
+ * saying so while there are still weeks to book them. When some do carry over,
+ * the reminder says how many and until when.
  *
  * Once a year. The claim is a `notification_runs` row keyed on the year's
  * 1 November rather than on the day it ran, so the first weekday's cron sends
@@ -14,7 +15,8 @@
 
 import { t, toLang, type Lang } from '../i18n/strings.ts';
 import { unusedLeave, type UnusedRow } from '../domain/report.ts';
-import { formatDays } from '../domain/dates.ts';
+import { carryRule } from '../domain/carry.ts';
+import { formatDays, shortDate } from '../domain/dates.ts';
 import * as db from '../repo/db.ts';
 import type { Env, LeaveType } from '../types.ts';
 import { pushConfigured, vapidKeys } from './digest.ts';
@@ -29,7 +31,8 @@ export function yearEndKey(year: number): string {
 }
 
 /** "6 days of Annual leave left in 2026", "Book them before the year ends." */
-export function yearEndNotice(row: Pick<UnusedRow, 'left'>, type: Pick<LeaveType, 'label_en' | 'label_th'>, year: number, lang: Lang) {
+export function yearEndNotice(row: Pick<UnusedRow, 'left'>, type: LeaveType, year: number, lang: Lang) {
+	const rule = carryRule(type, year + 1);
 	return {
 		title: t(lang, 'notice.yearEnd', {
 			count: row.left,
@@ -37,19 +40,24 @@ export function yearEndNotice(row: Pick<UnusedRow, 'left'>, type: Pick<LeaveType
 			type: lang === 'th' ? type.label_th : type.label_en,
 			year,
 		}),
-		body: t(lang, 'notice.yearEndBody'),
+		body: rule ? t(lang, 'notice.yearEndCarry', { max: formatDays(rule.max), date: shortDate(rule.until, lang) }) : t(lang, 'notice.yearEndBody'),
 		url: '/me',
 		tag: `wnl-yearend-${year}`,
 	};
 }
 
-/** This year's report: everyone's unbooked days of the reminder's type. */
-export async function yearEndReport(env: Env, year: number) {
+/** A year's report: everyone's unbooked days of the reminder's type, as of `today`. */
+export async function yearEndReport(env: Env, year: number, today: string) {
 	const types = await db.listLeaveTypes(env.DB);
 	const type = types.find((ty) => ty.code === YEAR_END_TYPE && ty.counts_quota) ?? null;
 	if (!type) return { type: null, rows: [] as UnusedRow[] };
-	const [users, quotas, used] = await Promise.all([db.listUsers(env.DB), db.listQuotasForYear(env.DB, year), db.usedByTypeForYear(env.DB, year)]);
-	return { type, rows: unusedLeave(users, type, quotas, used) };
+	const [users, quotas, used, carried] = await Promise.all([
+		db.listUsers(env.DB),
+		db.listQuotasForYear(env.DB, year),
+		db.usedByTypeForYear(env.DB, year),
+		db.carriedForYear(env.DB, [type], year, today),
+	]);
+	return { type, rows: unusedLeave(users, type, quotas, used, carried, today) };
 }
 
 export type YearEndStatus = 'sent' | 'skipped_empty' | 'skipped_duplicate' | 'not_configured' | 'not_due' | 'failed';
@@ -76,7 +84,7 @@ export async function runYearEnd(
 	if (!opts.force && today.slice(5, 7) !== '11') return { status: 'not_due', people: 0 };
 	if (!pushConfigured(env)) return { status: 'not_configured', people: 0 };
 
-	const { type, rows } = await yearEndReport(env, year);
+	const { type, rows } = await yearEndReport(env, year, today);
 	const owed = rows.filter((r) => r.left > 0);
 	if (!(await db.claimNotification(env.DB, yearEndKey(year), 'yearend', 'push', owed.length))) {
 		return { status: 'skipped_duplicate', people: 0 };
